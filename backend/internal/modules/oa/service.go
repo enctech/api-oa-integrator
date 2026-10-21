@@ -520,6 +520,7 @@ func providerIdFor(cfg database.IntegratorConfig, facility string) int32 {
 }
 
 func sendFinalMessageCustomer(metadata *RequestMetadata, in FMCReq, vendorName string) {
+	time.Sleep(500 * time.Millisecond)
 	config, err := database.New(database.D()).GetSnbConfigByFacilityAndDevice(context.Background(), database.GetSnbConfigByFacilityAndDeviceParams{
 		Device:   metadata.device,
 		Facility: metadata.facility,
