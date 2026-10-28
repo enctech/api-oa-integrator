@@ -116,7 +116,7 @@ const createOATransaction = `-- name: CreateOATransaction :one
 insert into oa_transactions (businesstransactionid, lpn, customerid, jobid, facility, device, extra, entry_lane,
                              exit_lane, integrator_id)
 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-returning id, integrator_id, businesstransactionid, lpn, customerid, jobid, facility, device, extra, entry_lane, exit_lane, created_at, updated_at
+returning id, integrator_id, businesstransactionid, lpn, customerid, jobid, facility, device, extra, entry_lane, exit_lane, vendor_reference_id, created_at, updated_at
 `
 
 type CreateOATransactionParams struct {
@@ -158,6 +158,7 @@ func (q *Queries) CreateOATransaction(ctx context.Context, arg CreateOATransacti
 		&i.Extra,
 		&i.EntryLane,
 		&i.ExitLane,
+		&i.VendorReferenceID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -279,7 +280,7 @@ func (q *Queries) GetIntegratorTransactionsCount(ctx context.Context, arg GetInt
 }
 
 const getLatestOATransaction = `-- name: GetLatestOATransaction :one
-select id, integrator_id, businesstransactionid, lpn, customerid, jobid, facility, device, extra, entry_lane, exit_lane, created_at, updated_at
+select id, integrator_id, businesstransactionid, lpn, customerid, jobid, facility, device, extra, entry_lane, exit_lane, vendor_reference_id, created_at, updated_at
 from oa_transactions
 where businesstransactionid = $1
 order by created_at desc
@@ -301,6 +302,7 @@ func (q *Queries) GetLatestOATransaction(ctx context.Context, businesstransactio
 		&i.Extra,
 		&i.EntryLane,
 		&i.ExitLane,
+		&i.VendorReferenceID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -308,7 +310,7 @@ func (q *Queries) GetLatestOATransaction(ctx context.Context, businesstransactio
 }
 
 const getLatestOATransactions = `-- name: GetLatestOATransactions :many
-select id, integrator_id, businesstransactionid, lpn, customerid, jobid, facility, device, extra, entry_lane, exit_lane, created_at, updated_at
+select id, integrator_id, businesstransactionid, lpn, customerid, jobid, facility, device, extra, entry_lane, exit_lane, vendor_reference_id, created_at, updated_at
 from oa_transactions
 where updated_at >= $3
   and updated_at <= $4
@@ -349,6 +351,7 @@ func (q *Queries) GetLatestOATransactions(ctx context.Context, arg GetLatestOATr
 			&i.Extra,
 			&i.EntryLane,
 			&i.ExitLane,
+			&i.VendorReferenceID,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
@@ -406,7 +409,7 @@ func (q *Queries) GetOAExitTransactions(ctx context.Context, arg GetOAExitTransa
 }
 
 const getOATransaction = `-- name: GetOATransaction :one
-select id, integrator_id, businesstransactionid, lpn, customerid, jobid, facility, device, extra, entry_lane, exit_lane, created_at, updated_at
+select id, integrator_id, businesstransactionid, lpn, customerid, jobid, facility, device, extra, entry_lane, exit_lane, vendor_reference_id, created_at, updated_at
 from oa_transactions
 where businesstransactionid = $1
 `
@@ -426,14 +429,31 @@ func (q *Queries) GetOATransaction(ctx context.Context, businesstransactionid st
 		&i.Extra,
 		&i.EntryLane,
 		&i.ExitLane,
+		&i.VendorReferenceID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
 	return i, err
 }
 
+const getOATransactionVendorReferenceId = `-- name: GetOATransactionVendorReferenceId :one
+select vendor_reference_id
+from oa_transactions
+where businesstransactionid = $1
+  and vendor_reference_id is not null
+limit 1
+`
+
+// Each step adds a row, and only the entry row carries the vendor's id.
+func (q *Queries) GetOATransactionVendorReferenceId(ctx context.Context, businesstransactionid string) (sql.NullString, error) {
+	row := q.queryRow(ctx, q.getOATransactionVendorReferenceIdStmt, getOATransactionVendorReferenceId, businesstransactionid)
+	var vendor_reference_id sql.NullString
+	err := row.Scan(&vendor_reference_id)
+	return vendor_reference_id, err
+}
+
 const getOATransactions = `-- name: GetOATransactions :many
-select id, integrator_id, businesstransactionid, lpn, customerid, jobid, facility, device, extra, entry_lane, exit_lane, created_at, updated_at
+select id, integrator_id, businesstransactionid, lpn, customerid, jobid, facility, device, extra, entry_lane, exit_lane, vendor_reference_id, created_at, updated_at
 from oa_transactions
 where lpn like concat('%', $3::text, '%')
   and jobid::text like concat('%', $4::text, '%')
@@ -490,6 +510,7 @@ func (q *Queries) GetOATransactions(ctx context.Context, arg GetOATransactionsPa
 			&i.Extra,
 			&i.EntryLane,
 			&i.ExitLane,
+			&i.VendorReferenceID,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
@@ -574,9 +595,10 @@ set lpn           = coalesce($2, lpn),
     device        = coalesce($6, device),
     extra         = coalesce($7, extra),
     exit_lane     = coalesce($8, exit_lane),
-    integrator_id = coalesce($9, integrator_id)
+    integrator_id = coalesce($9, integrator_id),
+    vendor_reference_id = coalesce($10, vendor_reference_id)
 where businesstransactionid = $1
-returning id, integrator_id, businesstransactionid, lpn, customerid, jobid, facility, device, extra, entry_lane, exit_lane, created_at, updated_at
+returning id, integrator_id, businesstransactionid, lpn, customerid, jobid, facility, device, extra, entry_lane, exit_lane, vendor_reference_id, created_at, updated_at
 `
 
 type UpdateOATransactionParams struct {
@@ -589,6 +611,7 @@ type UpdateOATransactionParams struct {
 	Extra                 pqtype.NullRawMessage
 	ExitLane              sql.NullString
 	IntegratorID          uuid.NullUUID
+	VendorReferenceID     sql.NullString
 }
 
 func (q *Queries) UpdateOATransaction(ctx context.Context, arg UpdateOATransactionParams) (OaTransaction, error) {
@@ -602,6 +625,7 @@ func (q *Queries) UpdateOATransaction(ctx context.Context, arg UpdateOATransacti
 		arg.Extra,
 		arg.ExitLane,
 		arg.IntegratorID,
+		arg.VendorReferenceID,
 	)
 	var i OaTransaction
 	err := row.Scan(
@@ -616,6 +640,7 @@ func (q *Queries) UpdateOATransaction(ctx context.Context, arg UpdateOATransacti
 		&i.Extra,
 		&i.EntryLane,
 		&i.ExitLane,
+		&i.VendorReferenceID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)

@@ -3,6 +3,7 @@ package integrator
 import (
 	"api-oa-integrator/database"
 	"api-oa-integrator/logger"
+	"api-oa-integrator/setel"
 	"api-oa-integrator/tng"
 	"context"
 	"database/sql"
@@ -15,13 +16,15 @@ import (
 	"github.com/sqlc-dev/pqtype"
 )
 
-var Integrators = []string{"tng"}
+var Integrators = []string{"tng", "setel"}
 
 type Process interface {
-	VerifyVehicle(plateNumber, entryLane string) error
-	PerformTransaction(locationId, plateNumber, entryLane, exitLane string, entryAt time.Time, amount float64) (map[string]any, map[string]any, *string, error)
-	VoidTransaction(plateNumber, transactionId string) error
-	CancelEntry() error
+	// VerifyVehicle returns the vendor's own session id when it issues one
+	// (Setel), saved as the vendor reference id; "" otherwise.
+	VerifyVehicle(plateNumber, entryLane string) (string, error)
+	PerformTransaction(vendorReferenceId, locationId, plateNumber, entryLane, exitLane string, entryAt time.Time, amount float64) (map[string]any, map[string]any, *string, error)
+	VoidTransaction(plateNumber, transactionId, reason string) error
+	CancelEntry(vendorReferenceId string) error
 }
 
 func getConfigFromIntegratorBasedOnIntegrator(client, locationId string) (Process, database.IntegratorConfig, error) {
@@ -43,30 +46,28 @@ func getConfigFromIntegratorBasedOnIntegrator(client, locationId string) (Proces
 	switch cfg.IntegratorName.String {
 	case "tng":
 		return tng.Config{IntegratorConfig: cfg, PlazaId: site.VendorLocationID.String, ClientId: site.ClientID.String}, cfg, nil
+	case "setel":
+		return setel.Config{IntegratorConfig: cfg, LocationId: site.VendorLocationID.String, ClientId: site.ClientID.String}, cfg, nil
 	default:
 		return nil, database.IntegratorConfig{}, errors.New(fmt.Sprintf("integrator %v not found", cfg.IntegratorName.String))
 	}
 }
 
-func VerifyVehicle(client, locationId, plateNumber, lane string) error {
+func VerifyVehicle(client, locationId, plateNumber, lane string) (string, error) {
 	if plateNumber == "" {
-		return errors.New("empty plate number")
+		return "", errors.New("empty plate number")
 	}
 	integratorConfig, _, err := getConfigFromIntegratorBasedOnIntegrator(client, locationId)
 	if err != nil {
-		return err
+		return "", err
 	}
-	err = integratorConfig.VerifyVehicle(plateNumber, lane)
-	if err != nil {
-		return err
-	}
-	return nil
+	return integratorConfig.VerifyVehicle(plateNumber, lane)
 }
 
-func CancelEntry(client, locationId string) {
+func CancelEntry(vendorReferenceId, client, locationId string) {
 	integratorConfig, _, _ := getConfigFromIntegratorBasedOnIntegrator(client, locationId)
 	if integratorConfig != nil {
-		_ = integratorConfig.CancelEntry()
+		_ = integratorConfig.CancelEntry(vendorReferenceId)
 	}
 }
 
@@ -90,7 +91,9 @@ func PerformTransaction(arg TransactionArg) error {
 	if err != nil {
 		return err
 	}
-	data, taxData, customStatus, txnErr := integratorProcess.PerformTransaction(arg.Facility, arg.LPN, arg.EntryLane, arg.ExitLane, arg.EntryAt, arg.Amount)
+	// Only vendors that issue their own id (Setel) have one; others get "".
+	vendorReferenceId, _ := database.New(database.D()).GetOATransactionVendorReferenceId(context.Background(), arg.BusinessTransactionId)
+	data, taxData, customStatus, txnErr := integratorProcess.PerformTransaction(vendorReferenceId.String, arg.Facility, arg.LPN, arg.EntryLane, arg.ExitLane, arg.EntryAt, arg.Amount)
 	status := "success"
 	if customStatus != nil {
 		status = *customStatus

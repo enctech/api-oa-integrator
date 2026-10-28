@@ -30,7 +30,11 @@ const timeOut = time.Second * 5
 const transactionTimeOut = time.Second * 3
 const voidDelayDuration = time.Second * 5
 
-func (c Config) VerifyVehicle(plateNumber, entryLane string) error {
+func (c Config) VerifyVehicle(plateNumber, entryLane string) (string, error) {
+	return "", c.verifyVehicle(plateNumber, entryLane)
+}
+
+func (c Config) verifyVehicle(plateNumber, entryLane string) error {
 	logger.LogData("info", "VerifyVehicle", map[string]interface{}{"plateNumber": plateNumber, "vendor": "tng"})
 
 	if plateNumber == "" {
@@ -129,7 +133,7 @@ type TransactionArg struct {
 	EntryTime time.Time
 }
 
-func (c Config) VoidTransaction(plateNumber, transactionId string) error {
+func (c Config) VoidTransaction(plateNumber, transactionId, reason string) error {
 	logger.LogData("info", "VoidTransaction", map[string]interface{}{"plateNumber": plateNumber, "vendor": "tng"})
 
 	body := map[string]any{
@@ -205,7 +209,7 @@ func (c Config) VoidTransaction(plateNumber, transactionId string) error {
 	return nil
 }
 
-func (c Config) PerformTransaction(locationId, plateNumber, entryLane, exitLane string, entryAt time.Time, amount float64) (map[string]any, map[string]any, *string, error) {
+func (c Config) PerformTransaction(vendorReferenceId, locationId, plateNumber, entryLane, exitLane string, entryAt time.Time, amount float64) (map[string]any, map[string]any, *string, error) {
 	if plateNumber == "" {
 		return nil, nil, nil, errors.New("tng error: empty plate number")
 	}
@@ -293,7 +297,7 @@ func (c Config) PerformTransaction(locationId, plateNumber, entryLane, exitLane 
 	resp, err := utils.GlobalInsecureHttpClient.Do(req)
 	if err != nil {
 		time.Sleep(voidDelayDuration)
-		if err := c.VoidTransaction(plateNumber, serialNum); err != nil {
+		if err := c.VoidTransaction(plateNumber, serialNum, ""); err != nil {
 			return body, taxData, nil, errors.New(fmt.Sprintf("fail to void transaction %v", err))
 		}
 		return body, taxData, nil, errors.New(fmt.Sprintf("tng error: %v", err))
@@ -333,7 +337,7 @@ func (c Config) calculateTax(txn float64) TaxCalculation {
 
 	return calculatePercentSurchargeAmount(txn, tax, surcharge)
 }
-func (c Config) CancelEntry() error {
+func (c Config) CancelEntry(vendorReferenceId string) error {
 	return nil
 }
 

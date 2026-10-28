@@ -75,6 +75,10 @@ func handleIdentificationEntry(c echo.Context, job *Job, metadata *RequestMetada
 
 	var wg sync.WaitGroup
 	vendorChannel := make(chan string, 1)
+	// Session id each vendor issued on verify (Setel): the winner's is saved
+	// as the vendor reference, the losers' are voided.
+	var sessionMu sync.Mutex
+	sessionIds := map[string]string{}
 
 	for i := range configs {
 		wg.Add(1)
@@ -84,7 +88,7 @@ func handleIdentificationEntry(c echo.Context, job *Job, metadata *RequestMetada
 			// shared that variable, so a vendor that failed could read another
 			// vendor's nil and publish itself as the winner, sending S&B the
 			// wrong provider and client id.
-			err := integrator.VerifyVehicle(vendorName, metadata.facility, lpn, lane)
+			sessionId, err := integrator.VerifyVehicle(vendorName, metadata.facility, lpn, lane)
 
 			if err != nil {
 				logger.LogData("error", fmt.Sprintf("Error integrator.VerifyVehicle %v", err), map[string]interface{}{
@@ -92,11 +96,14 @@ func handleIdentificationEntry(c echo.Context, job *Job, metadata *RequestMetada
 					"vendorName": vendorName,
 					"facility":   metadata.facility,
 				})
-			} else {
-				select {
-				case vendorChannel <- vendorName:
-				default: // Ignore if already filled
-				}
+				return
+			}
+			sessionMu.Lock()
+			sessionIds[vendorName] = sessionId
+			sessionMu.Unlock()
+			select {
+			case vendorChannel <- vendorName:
+			default: // Ignore if already filled
 			}
 		}(configs[i].Name.String)
 	}
@@ -117,7 +124,7 @@ func handleIdentificationEntry(c echo.Context, job *Job, metadata *RequestMetada
 		for _, cfg := range configs {
 			vendor := cfg.Name.String
 			if vendor != successfulVendor {
-				go integrator.CancelEntry(vendor, metadata.facility)
+				go integrator.CancelEntry(sessionIds[vendor], vendor, metadata.facility)
 			}
 		}
 	}()
@@ -147,6 +154,7 @@ func handleIdentificationEntry(c echo.Context, job *Job, metadata *RequestMetada
 			IntegratorID: uuid.NullUUID{
 				UUID: config.ID, Valid: true,
 			},
+			VendorReferenceID: sql.NullString{String: sessionIds[successfulVendor], Valid: sessionIds[successfulVendor] != ""},
 		})
 		sendFinalMessageCustomer(metadata, FMCReq{
 			Identifier:          Identifier{Name: lpn},

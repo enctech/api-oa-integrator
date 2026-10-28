@@ -126,6 +126,7 @@ type OaTransaction struct {
 	Extra                 pqtype.NullRawMessage
 	EntryLane             sql.NullString
 	ExitLane              sql.NullString
+	VendorReferenceID     sql.NullString
 	CreatedAt             time.Time
 	UpdatedAt             time.Time
 }

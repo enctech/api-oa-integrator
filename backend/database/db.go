@@ -105,6 +105,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.getOATransactionStmt, err = db.PrepareContext(ctx, getOATransaction); err != nil {
 		return nil, fmt.Errorf("error preparing query GetOATransaction: %w", err)
 	}
+	if q.getOATransactionVendorReferenceIdStmt, err = db.PrepareContext(ctx, getOATransactionVendorReferenceId); err != nil {
+		return nil, fmt.Errorf("error preparing query GetOATransactionVendorReferenceId: %w", err)
+	}
 	if q.getOATransactionsStmt, err = db.PrepareContext(ctx, getOATransactions); err != nil {
 		return nil, fmt.Errorf("error preparing query GetOATransactions: %w", err)
 	}
@@ -281,6 +284,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing getOATransactionStmt: %w", cerr)
 		}
 	}
+	if q.getOATransactionVendorReferenceIdStmt != nil {
+		if cerr := q.getOATransactionVendorReferenceIdStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing getOATransactionVendorReferenceIdStmt: %w", cerr)
+		}
+	}
 	if q.getOATransactionsStmt != nil {
 		if cerr := q.getOATransactionsStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing getOATransactionsStmt: %w", cerr)
@@ -378,91 +386,93 @@ func (q *Queries) queryRow(ctx context.Context, stmt *sql.Stmt, query string, ar
 }
 
 type Queries struct {
-	db                                  DBTX
-	tx                                  *sql.Tx
-	addSiteFacilityStmt                 *sql.Stmt
-	countLogsStmt                       *sql.Stmt
-	createIntegratorConfigStmt          *sql.Stmt
-	createIntegratorTransactionStmt     *sql.Stmt
-	createLogStmt                       *sql.Stmt
-	createOATransactionStmt             *sql.Stmt
-	createSiteStmt                      *sql.Stmt
-	createSnbConfigStmt                 *sql.Stmt
-	createUserStmt                      *sql.Stmt
-	deleteIntegratorConfigStmt          *sql.Stmt
-	deleteSitesByConfigStmt             *sql.Stmt
-	deleteSnbConfigStmt                 *sql.Stmt
-	deleteUserStmt                      *sql.Stmt
-	facilityHasSiteStmt                 *sql.Stmt
-	getAllSnbConfigStmt                 *sql.Stmt
-	getIntegratorConfigStmt             *sql.Stmt
-	getIntegratorConfigByClientStmt     *sql.Stmt
-	getIntegratorConfigByNameStmt       *sql.Stmt
-	getIntegratorConfigsStmt            *sql.Stmt
-	getIntegratorTransactionsStmt       *sql.Stmt
-	getIntegratorTransactionsCountStmt  *sql.Stmt
-	getLatestOATransactionStmt          *sql.Stmt
-	getLatestOATransactionsStmt         *sql.Stmt
-	getLogsStmt                         *sql.Stmt
-	getOAEntryTransactionsStmt          *sql.Stmt
-	getOAExitTransactionsStmt           *sql.Stmt
-	getOATransactionStmt                *sql.Stmt
-	getOATransactionsStmt               *sql.Stmt
-	getOATransactionsCountStmt          *sql.Stmt
-	getSiteByConfigAndFacilityStmt      *sql.Stmt
-	getSitesByConfigStmt                *sql.Stmt
-	getSnbConfigStmt                    *sql.Stmt
-	getSnbConfigByFacilityAndDeviceStmt *sql.Stmt
-	getTotalTransactionAmountStmt       *sql.Stmt
-	getUserStmt                         *sql.Stmt
-	getUsersStmt                        *sql.Stmt
-	updateIntegratorConfigStmt          *sql.Stmt
-	updateOATransactionStmt             *sql.Stmt
-	updateSnbConfigStmt                 *sql.Stmt
+	db                                    DBTX
+	tx                                    *sql.Tx
+	addSiteFacilityStmt                   *sql.Stmt
+	countLogsStmt                         *sql.Stmt
+	createIntegratorConfigStmt            *sql.Stmt
+	createIntegratorTransactionStmt       *sql.Stmt
+	createLogStmt                         *sql.Stmt
+	createOATransactionStmt               *sql.Stmt
+	createSiteStmt                        *sql.Stmt
+	createSnbConfigStmt                   *sql.Stmt
+	createUserStmt                        *sql.Stmt
+	deleteIntegratorConfigStmt            *sql.Stmt
+	deleteSitesByConfigStmt               *sql.Stmt
+	deleteSnbConfigStmt                   *sql.Stmt
+	deleteUserStmt                        *sql.Stmt
+	facilityHasSiteStmt                   *sql.Stmt
+	getAllSnbConfigStmt                   *sql.Stmt
+	getIntegratorConfigStmt               *sql.Stmt
+	getIntegratorConfigByClientStmt       *sql.Stmt
+	getIntegratorConfigByNameStmt         *sql.Stmt
+	getIntegratorConfigsStmt              *sql.Stmt
+	getIntegratorTransactionsStmt         *sql.Stmt
+	getIntegratorTransactionsCountStmt    *sql.Stmt
+	getLatestOATransactionStmt            *sql.Stmt
+	getLatestOATransactionsStmt           *sql.Stmt
+	getLogsStmt                           *sql.Stmt
+	getOAEntryTransactionsStmt            *sql.Stmt
+	getOAExitTransactionsStmt             *sql.Stmt
+	getOATransactionStmt                  *sql.Stmt
+	getOATransactionVendorReferenceIdStmt *sql.Stmt
+	getOATransactionsStmt                 *sql.Stmt
+	getOATransactionsCountStmt            *sql.Stmt
+	getSiteByConfigAndFacilityStmt        *sql.Stmt
+	getSitesByConfigStmt                  *sql.Stmt
+	getSnbConfigStmt                      *sql.Stmt
+	getSnbConfigByFacilityAndDeviceStmt   *sql.Stmt
+	getTotalTransactionAmountStmt         *sql.Stmt
+	getUserStmt                           *sql.Stmt
+	getUsersStmt                          *sql.Stmt
+	updateIntegratorConfigStmt            *sql.Stmt
+	updateOATransactionStmt               *sql.Stmt
+	updateSnbConfigStmt                   *sql.Stmt
 }
 
 func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 	return &Queries{
-		db:                                  tx,
-		tx:                                  tx,
-		addSiteFacilityStmt:                 q.addSiteFacilityStmt,
-		countLogsStmt:                       q.countLogsStmt,
-		createIntegratorConfigStmt:          q.createIntegratorConfigStmt,
-		createIntegratorTransactionStmt:     q.createIntegratorTransactionStmt,
-		createLogStmt:                       q.createLogStmt,
-		createOATransactionStmt:             q.createOATransactionStmt,
-		createSiteStmt:                      q.createSiteStmt,
-		createSnbConfigStmt:                 q.createSnbConfigStmt,
-		createUserStmt:                      q.createUserStmt,
-		deleteIntegratorConfigStmt:          q.deleteIntegratorConfigStmt,
-		deleteSitesByConfigStmt:             q.deleteSitesByConfigStmt,
-		deleteSnbConfigStmt:                 q.deleteSnbConfigStmt,
-		deleteUserStmt:                      q.deleteUserStmt,
-		facilityHasSiteStmt:                 q.facilityHasSiteStmt,
-		getAllSnbConfigStmt:                 q.getAllSnbConfigStmt,
-		getIntegratorConfigStmt:             q.getIntegratorConfigStmt,
-		getIntegratorConfigByClientStmt:     q.getIntegratorConfigByClientStmt,
-		getIntegratorConfigByNameStmt:       q.getIntegratorConfigByNameStmt,
-		getIntegratorConfigsStmt:            q.getIntegratorConfigsStmt,
-		getIntegratorTransactionsStmt:       q.getIntegratorTransactionsStmt,
-		getIntegratorTransactionsCountStmt:  q.getIntegratorTransactionsCountStmt,
-		getLatestOATransactionStmt:          q.getLatestOATransactionStmt,
-		getLatestOATransactionsStmt:         q.getLatestOATransactionsStmt,
-		getLogsStmt:                         q.getLogsStmt,
-		getOAEntryTransactionsStmt:          q.getOAEntryTransactionsStmt,
-		getOAExitTransactionsStmt:           q.getOAExitTransactionsStmt,
-		getOATransactionStmt:                q.getOATransactionStmt,
-		getOATransactionsStmt:               q.getOATransactionsStmt,
-		getOATransactionsCountStmt:          q.getOATransactionsCountStmt,
-		getSiteByConfigAndFacilityStmt:      q.getSiteByConfigAndFacilityStmt,
-		getSitesByConfigStmt:                q.getSitesByConfigStmt,
-		getSnbConfigStmt:                    q.getSnbConfigStmt,
-		getSnbConfigByFacilityAndDeviceStmt: q.getSnbConfigByFacilityAndDeviceStmt,
-		getTotalTransactionAmountStmt:       q.getTotalTransactionAmountStmt,
-		getUserStmt:                         q.getUserStmt,
-		getUsersStmt:                        q.getUsersStmt,
-		updateIntegratorConfigStmt:          q.updateIntegratorConfigStmt,
-		updateOATransactionStmt:             q.updateOATransactionStmt,
-		updateSnbConfigStmt:                 q.updateSnbConfigStmt,
+		db:                                    tx,
+		tx:                                    tx,
+		addSiteFacilityStmt:                   q.addSiteFacilityStmt,
+		countLogsStmt:                         q.countLogsStmt,
+		createIntegratorConfigStmt:            q.createIntegratorConfigStmt,
+		createIntegratorTransactionStmt:       q.createIntegratorTransactionStmt,
+		createLogStmt:                         q.createLogStmt,
+		createOATransactionStmt:               q.createOATransactionStmt,
+		createSiteStmt:                        q.createSiteStmt,
+		createSnbConfigStmt:                   q.createSnbConfigStmt,
+		createUserStmt:                        q.createUserStmt,
+		deleteIntegratorConfigStmt:            q.deleteIntegratorConfigStmt,
+		deleteSitesByConfigStmt:               q.deleteSitesByConfigStmt,
+		deleteSnbConfigStmt:                   q.deleteSnbConfigStmt,
+		deleteUserStmt:                        q.deleteUserStmt,
+		facilityHasSiteStmt:                   q.facilityHasSiteStmt,
+		getAllSnbConfigStmt:                   q.getAllSnbConfigStmt,
+		getIntegratorConfigStmt:               q.getIntegratorConfigStmt,
+		getIntegratorConfigByClientStmt:       q.getIntegratorConfigByClientStmt,
+		getIntegratorConfigByNameStmt:         q.getIntegratorConfigByNameStmt,
+		getIntegratorConfigsStmt:              q.getIntegratorConfigsStmt,
+		getIntegratorTransactionsStmt:         q.getIntegratorTransactionsStmt,
+		getIntegratorTransactionsCountStmt:    q.getIntegratorTransactionsCountStmt,
+		getLatestOATransactionStmt:            q.getLatestOATransactionStmt,
+		getLatestOATransactionsStmt:           q.getLatestOATransactionsStmt,
+		getLogsStmt:                           q.getLogsStmt,
+		getOAEntryTransactionsStmt:            q.getOAEntryTransactionsStmt,
+		getOAExitTransactionsStmt:             q.getOAExitTransactionsStmt,
+		getOATransactionStmt:                  q.getOATransactionStmt,
+		getOATransactionVendorReferenceIdStmt: q.getOATransactionVendorReferenceIdStmt,
+		getOATransactionsStmt:                 q.getOATransactionsStmt,
+		getOATransactionsCountStmt:            q.getOATransactionsCountStmt,
+		getSiteByConfigAndFacilityStmt:        q.getSiteByConfigAndFacilityStmt,
+		getSitesByConfigStmt:                  q.getSitesByConfigStmt,
+		getSnbConfigStmt:                      q.getSnbConfigStmt,
+		getSnbConfigByFacilityAndDeviceStmt:   q.getSnbConfigByFacilityAndDeviceStmt,
+		getTotalTransactionAmountStmt:         q.getTotalTransactionAmountStmt,
+		getUserStmt:                           q.getUserStmt,
+		getUsersStmt:                          q.getUsersStmt,
+		updateIntegratorConfigStmt:            q.updateIntegratorConfigStmt,
+		updateOATransactionStmt:               q.updateOATransactionStmt,
+		updateSnbConfigStmt:                   q.updateSnbConfigStmt,
 	}
 }

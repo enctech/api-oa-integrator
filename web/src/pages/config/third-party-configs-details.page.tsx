@@ -641,6 +641,39 @@ const ThirdPartyConfigsDetailsPage = () => {
             </Typography>
           </div>
         )}
+        {integrator === "setel" && (
+          <>
+            <div className="mb-8">
+              <div>API Key</div>
+              <TextField
+                fullWidth={true}
+                variant="outlined"
+                disabled={!isEditing}
+                sx={{
+                  "& .MuiInputBase-input.Mui-disabled": {
+                    WebkitTextFillColor: "#000000",
+                  },
+                }}
+                {...register("extra.0")}
+              />
+            </div>
+            <div className="mb-8">
+              <div>API Secret</div>
+              <TextField
+                fullWidth={true}
+                variant="outlined"
+                disabled={!isEditing}
+                sx={{
+                  "& .MuiInputBase-input.Mui-disabled": {
+                    WebkitTextFillColor: "#000000",
+                  },
+                }}
+                {...register("extra.1")}
+              />
+            </div>
+          </>
+        )}
+
         <div>
           <h2>Sites</h2>
           <Typography variant="body2" className="mb-4">
@@ -769,6 +802,10 @@ const buildExtraDataForVendor = (
   if (vendor == "tng") {
     out.set("sshKey", input[0]);
   }
+  if (vendor == "setel") {
+    out.set("apiKey", input[0]);
+    out.set("apiSecret", input[1]);
+  }
   return out;
 };
 
@@ -779,6 +816,10 @@ const buildExtraDataForForm = (
   const out = new Map<string, any>();
   if (vendor == "tng") {
     out.set("extra.0", data["sshKey"]);
+  }
+  if (vendor == "setel") {
+    out.set("extra.0", data["apiKey"]);
+    out.set("extra.1", data["apiSecret"]);
   }
   return out;
 };

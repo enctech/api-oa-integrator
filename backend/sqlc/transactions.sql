@@ -64,6 +64,14 @@ where lpn like concat('%', sqlc.arg(lpn)::text, '%')
   and created_at >= sqlc.arg(start_at)
   and created_at <= sqlc.arg(end_at);
 
+-- name: GetOATransactionVendorReferenceId :one
+-- Each step adds a row, and only the entry row carries the vendor's id.
+select vendor_reference_id
+from oa_transactions
+where businesstransactionid = $1
+  and vendor_reference_id is not null
+limit 1;
+
 -- name: UpdateOATransaction :one
 update oa_transactions
 set lpn           = coalesce($2, lpn),
@@ -73,7 +81,8 @@ set lpn           = coalesce($2, lpn),
     device        = coalesce($6, device),
     extra         = coalesce($7, extra),
     exit_lane     = coalesce($8, exit_lane),
-    integrator_id = coalesce($9, integrator_id)
+    integrator_id = coalesce($9, integrator_id),
+    vendor_reference_id = coalesce($10, vendor_reference_id)
 where businesstransactionid = $1
 returning *;
 
