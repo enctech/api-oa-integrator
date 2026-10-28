@@ -156,6 +156,14 @@ func handleIdentificationEntry(c echo.Context, job *Job, metadata *RequestMetada
 			},
 			VendorReferenceID: sql.NullString{String: sessionIds[successfulVendor], Valid: sessionIds[successfulVendor] != ""},
 		})
+		if err != nil {
+			// Without the integrator and vendor reference saved, exit cannot
+			// charge, so reject the entry and void the vendor's session.
+			logger.LogData("error", fmt.Sprintf("Error update oa transaction %v", err), map[string]interface{}{"btid": btid, "vendorName": successfulVendor})
+			go integrator.CancelEntry(sessionIds[successfulVendor], successfulVendor, metadata.facility)
+			go sendEmptyFinalMessage(metadata)
+			return
+		}
 		sendFinalMessageCustomer(metadata, FMCReq{
 			Identifier:          Identifier{Name: lpn},
 			BusinessTransaction: &BusinessTransaction{ID: btid},
