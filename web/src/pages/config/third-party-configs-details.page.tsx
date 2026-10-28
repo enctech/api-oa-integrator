@@ -11,6 +11,7 @@ import {
 import {
   Button,
   Checkbox,
+  Chip,
   Container,
   FormControlLabel,
   ListSubheader,
@@ -87,21 +88,30 @@ const GroupFacilities = ({
   isEditing: boolean;
   oaConfigs: OAConfigResponse[];
 }) => {
-  const { append } = useFieldArray({
+  const { fields, append, remove } = useFieldArray({
     control,
     name: `groups.${groupIndex}.facilities` as const,
   });
 
-  // Watched so already-added facilities can be disabled in the picker; the
-  // facilities themselves are shown in the site title, not here.
-  const current = useWatch({
-    control,
-    name: `groups.${groupIndex}.facilities` as const,
-  });
-  const taken = new Set((current || []).map((f) => f?.facility).filter(Boolean));
+  // Facilities are only appended and removed, never edited in place, so
+  // `fields` is current enough to both render the chips and disable the
+  // picker entries already taken.
+  const taken = new Set(fields.map((f) => f.facility).filter(Boolean));
 
   return (
     <div className="mt-4">
+      <div className="flex flex-wrap gap-2 mb-2">
+        {fields.length === 0 && (
+          <Typography variant="body2">No facilities</Typography>
+        )}
+        {fields.map((field, i) => (
+          <Chip
+            key={field.id}
+            label={facilityLabel(field.facility, oaConfigs)}
+            onDelete={isEditing ? () => remove(i) : undefined}
+          />
+        ))}
+      </div>
       {isEditing && (
         <TextField
           select
@@ -163,6 +173,7 @@ const ThirdPartyConfigsDetailsPage = () => {
   const {
     fields: groupFields,
     append: appendGroup,
+    remove: removeGroup,
     replace: replaceGroups,
   } = useFieldArray({
     control,
@@ -200,8 +211,17 @@ const ThirdPartyConfigsDetailsPage = () => {
 
   const [isEditing, setIsEditing] = useState(id === "new");
   const [name, setName] = useState("");
-  const [expandedRows, setExpandedRows] = useState<Record<number, boolean>>({});
+  // Keyed by the field array's own id, not the index: removing a site shifts
+  // every later index, which would move the expansion state onto its
+  // neighbour.
+  const [expandedRows, setExpandedRows] = useState<Record<string, boolean>>({});
   const watchedGroups = useWatch({ control, name: "groups" });
+
+  // Sites loaded from the server arrive with a vendor location, so they start
+  // collapsed; a site just added by "Add Site" has none and opens itself. An
+  // explicit toggle always wins.
+  const isExpanded = (id: string, index: number) =>
+    expandedRows[id] ?? !watchedGroups?.[index]?.vendorLocationId;
 
   const { mutate } = useMutation(
     "updateIntegratorConfig",
@@ -621,7 +641,6 @@ const ThirdPartyConfigsDetailsPage = () => {
             </Typography>
           </div>
         )}
-
         <div>
           <h2>Sites</h2>
           <Typography variant="body2" className="mb-4">
@@ -637,18 +656,27 @@ const ThirdPartyConfigsDetailsPage = () => {
                   onClick={() =>
                     setExpandedRows((prev) => ({
                       ...prev,
-                      [groupIndex]: !prev[groupIndex],
+                      [group.id]: !isExpanded(group.id, groupIndex),
                     }))
                   }
                 >
-                  {expandedRows[groupIndex] ? "\u25bc" : "\u25b6"}
+                  {isExpanded(group.id, groupIndex) ? "\u25bc" : "\u25b6"}
                 </Button>
                 <Typography variant="subtitle1">
                   {siteLabel(watchedGroups?.[groupIndex], oaConfigs || [])}
                 </Typography>
                 <div className="flex-1" />
+                {isEditing && (
+                  <Button
+                    type="button"
+                    color="error"
+                    onClick={() => removeGroup(groupIndex)}
+                  >
+                    Remove Site
+                  </Button>
+                )}
               </div>
-              {expandedRows[groupIndex] && (
+              {isExpanded(group.id, groupIndex) && (
                 <>
                   <div className="flex items-end pl-12 mt-4">
                     <div>
@@ -715,10 +743,6 @@ const ThirdPartyConfigsDetailsPage = () => {
                   vendorLocationId: "",
                   facilities: [],
                 });
-                setExpandedRows((prev) => ({
-                  ...prev,
-                  [groupFields.length]: true,
-                }));
               }}
             >
               Add Site
