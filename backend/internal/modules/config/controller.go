@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
 	"net/http"
+	"slices"
 	"strings"
 )
 
@@ -197,6 +198,9 @@ func (con controller) createIntegratorConfig(c echo.Context) error {
 	err := c.Bind(req)
 	if err != nil {
 		return c.String(http.StatusBadRequest, err.Error())
+	}
+	if !slices.Contains(integrator.Integrators, req.IntegratorName) {
+		return c.String(http.StatusBadRequest, "Vendor is required")
 	}
 	configs, err := createIntegratorConfig(c.Request().Context(), *req)
 	if err != nil {

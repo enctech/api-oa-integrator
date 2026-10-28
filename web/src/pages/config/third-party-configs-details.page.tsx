@@ -195,18 +195,8 @@ const ThirdPartyConfigsDetailsPage = () => {
     data?.integratorName || "",
   );
   const { data: oaConfigs } = useQuery(["getOAConfigs"], () => getOAConfigs());
-  const { data: integrators } = useQuery(
-    ["getIntegrators"],
-    () => getIntegrators(),
-    {
-      onSuccess: (data) => {
-        if (!data) return;
-        if (!data.includes(integrator)) {
-          setValue("integratorName", data[0]);
-          setIntegrator(data[0]);
-        }
-      },
-    },
+  const { data: integrators } = useQuery(["getIntegrators"], () =>
+    getIntegrators(),
   );
 
   const [isEditing, setIsEditing] = useState(id === "new");
@@ -567,7 +557,6 @@ const ThirdPartyConfigsDetailsPage = () => {
         ) : (
           <RadioGroup
             key={"new"}
-            defaultValue={integrators && integrators[0]}
             className="mb-8"
             {...register(`integratorName` as const, {
               onChange: (e) => {
@@ -785,7 +774,13 @@ const ThirdPartyConfigsDetailsPage = () => {
         <div className="h-8" />
 
         {isEditing && (
-          <Button variant="contained" color="primary" fullWidth type="submit">
+          <Button
+            variant="contained"
+            color="primary"
+            fullWidth
+            type="submit"
+            disabled={!integrator}
+          >
             Save
           </Button>
         )}
