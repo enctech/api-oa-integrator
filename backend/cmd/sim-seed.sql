@@ -53,7 +53,7 @@ eVi5Toj+aYWAV7b9tHAIVg==
         8, 0, 'exact'),
        ('5a000000-0000-0000-0000-000000000002', 'sim-setel', 'Setel (simulator)', 'setel', null,
         'http://' || :'sim_host' || ':9092',
-        '{"apiKey": "sim", "apiSecret": "sim"}',
+        '{}',
         0, 0, 'exact')
 on conflict (id) do update set name            = excluded.name,
                                display_name    = excluded.display_name,
@@ -66,12 +66,15 @@ on conflict (id) do update set name            = excluded.name,
                                surchange_type  = excluded.surchange_type,
                                deleted_at      = null;
 
-insert into integrator_site (id, integrator_config_id, provider_id, client_id, vendor_location_id)
-values ('5a000000-0000-0000-0000-000000000011', '5a000000-0000-0000-0000-000000000001', 9901, 'SIM-TNG-CLIENT', '9999'),
-       ('5a000000-0000-0000-0000-000000000012', '5a000000-0000-0000-0000-000000000002', 9902, 'SIM-SETEL-CLIENT', 'SIM-LOC-9999')
+-- Setel keys are per site. vendorsim does not check them.
+insert into integrator_site (id, integrator_config_id, provider_id, client_id, vendor_location_id, api_key, api_secret)
+values ('5a000000-0000-0000-0000-000000000011', '5a000000-0000-0000-0000-000000000001', 9901, 'SIM-TNG-CLIENT', '9999', null, null),
+       ('5a000000-0000-0000-0000-000000000012', '5a000000-0000-0000-0000-000000000002', 9902, null, 'SIM-LOC-9999', 'sim', 'sim')
 on conflict (id) do update set provider_id        = excluded.provider_id,
                                client_id          = excluded.client_id,
-                               vendor_location_id = excluded.vendor_location_id;
+                               vendor_location_id = excluded.vendor_location_id,
+                               api_key            = excluded.api_key,
+                               api_secret         = excluded.api_secret;
 
 insert into integrator_site_facility (site_id, integrator_config_id, facility)
 values ('5a000000-0000-0000-0000-000000000011', '5a000000-0000-0000-0000-000000000001', '9999'),
