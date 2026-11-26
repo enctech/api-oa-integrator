@@ -82,6 +82,8 @@ type IntegratorSite struct {
 	ProviderID         sql.NullInt32
 	ClientID           sql.NullString
 	VendorLocationID   sql.NullString
+	ApiKey             sql.NullString
+	ApiSecret          sql.NullString
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
 }

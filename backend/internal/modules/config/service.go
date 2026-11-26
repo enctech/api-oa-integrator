@@ -314,6 +314,8 @@ func sitesFor(ctx context.Context, configID uuid.UUID) []PlazaGroup {
 			ProviderId:       r.ProviderID.Int32,
 			ClientId:         r.ClientID.String,
 			VendorLocationId: r.VendorLocationID.String,
+			ApiKey:           r.ApiKey.String,
+			ApiSecret:        r.ApiSecret.String,
 			Facilities:       r.Facilities,
 		})
 	}
@@ -340,6 +342,8 @@ func replaceSites(ctx context.Context, configID uuid.UUID, groups []PlazaGroup) 
 			ProviderID:         sql.NullInt32{Int32: g.ProviderId, Valid: g.ProviderId != 0},
 			ClientID:           sql.NullString{String: g.ClientId, Valid: g.ClientId != ""},
 			VendorLocationID:   sql.NullString{String: g.VendorLocationId, Valid: g.VendorLocationId != ""},
+			ApiKey:             sql.NullString{String: g.ApiKey, Valid: g.ApiKey != ""},
+			ApiSecret:          sql.NullString{String: g.ApiSecret, Valid: g.ApiSecret != ""},
 		})
 		if err != nil {
 			return err

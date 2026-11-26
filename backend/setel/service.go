@@ -14,12 +14,14 @@ import (
 	"time"
 )
 
-// Config reads apiKey and apiSecret from IntegratorConfig.Extra. Url is the
-// API base, e.g. http://api-pre-prod.setel.com/b2c/api.
+// Config is one site: Setel issues the API key and secret per site, and
+// LocationId is the site's vendor location. Url is the API base, e.g.
+// http://api-pre-prod.setel.com/b2c/api.
 type Config struct {
 	database.IntegratorConfig
 	LocationId string
-	ClientId   string
+	ApiKey     string
+	ApiSecret  string
 }
 
 const timeOut = time.Second * 5
@@ -84,9 +86,6 @@ func (c Config) CancelEntry(sessionId string) error {
 // do sends body as JSON (none when nil) and returns the decoded response.
 // Any non-2xx status is an error.
 func (c Config) do(method, path string, body map[string]any) (map[string]any, error) {
-	var extra map[string]string
-	_ = json.Unmarshal(c.Extra.RawMessage, &extra)
-
 	var reqBody io.Reader
 	if body != nil {
 		jsonData, err := json.Marshal(body)
@@ -104,8 +103,8 @@ func (c Config) do(method, path string, body map[string]any) (map[string]any, er
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("accept", "application/json")
-	req.Header.Set("x-api-key", extra["apiKey"])
-	req.Header.Set("x-api-secret", extra["apiSecret"])
+	req.Header.Set("x-api-key", c.ApiKey)
+	req.Header.Set("x-api-secret", c.ApiSecret)
 
 	resp, err := utils.GlobalInsecureHttpClient.Do(req)
 	if err != nil {

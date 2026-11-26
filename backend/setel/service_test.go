@@ -8,8 +8,6 @@ import (
 	"net/http/httptest"
 	"testing"
 	"time"
-
-	"github.com/sqlc-dev/pqtype"
 )
 
 func TestRequests(t *testing.T) {
@@ -33,10 +31,11 @@ func TestRequests(t *testing.T) {
 
 	c := Config{
 		IntegratorConfig: database.IntegratorConfig{
-			Url:   sql.NullString{String: srv.URL, Valid: true},
-			Extra: pqtype.NullRawMessage{RawMessage: []byte(`{"apiKey":"k","apiSecret":"s"}`), Valid: true},
+			Url: sql.NullString{String: srv.URL, Valid: true},
 		},
 		LocationId: "LOC",
+		ApiKey:     "k",
+		ApiSecret:  "s",
 	}
 
 	if id, err := c.VerifyVehicle("ABC123", "L1"); err != nil || id != "01SESSION" {

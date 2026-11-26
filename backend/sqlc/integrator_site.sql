@@ -21,8 +21,8 @@ group by s.id
 order by s.created_at;
 
 -- name: CreateSite :one
-insert into integrator_site (id, integrator_config_id, provider_id, client_id, vendor_location_id)
-values (gen_random_uuid(), $1, $2, $3, $4)
+insert into integrator_site (id, integrator_config_id, provider_id, client_id, vendor_location_id, api_key, api_secret)
+values (gen_random_uuid(), $1, $2, $3, $4, $5, $6)
 returning *;
 
 -- name: AddSiteFacility :exec

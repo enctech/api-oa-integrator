@@ -55,6 +55,8 @@ interface FormData {
     providerId: string;
     clientId: string;
     vendorLocationId: string;
+    apiKey: string;
+    apiSecret: string;
     // Objects rather than plain strings: useFieldArray cannot manage an array
     // of primitives. Flattened back to string[] on submit.
     facilities: { facility: string }[];
@@ -251,6 +253,8 @@ const ThirdPartyConfigsDetailsPage = () => {
         providerId: g.providerId ? String(g.providerId) : "",
         clientId: g.clientId || "",
         vendorLocationId: g.vendorLocationId || "",
+        apiKey: g.apiKey || "",
+        apiSecret: g.apiSecret || "",
         facilities: (g.facilities || []).map((facility) => ({ facility })),
       })),
     );
@@ -278,6 +282,8 @@ const ThirdPartyConfigsDetailsPage = () => {
       providerId: +g.providerId || 0,
       clientId: g.clientId,
       vendorLocationId: g.vendorLocationId,
+      apiKey: g.apiKey,
+      apiSecret: g.apiSecret,
       facilities: (g.facilities || []).map((f) => f.facility).filter(Boolean),
     }));
 
@@ -630,39 +636,6 @@ const ThirdPartyConfigsDetailsPage = () => {
             </Typography>
           </div>
         )}
-        {integrator === "setel" && (
-          <>
-            <div className="mb-8">
-              <div>API Key</div>
-              <TextField
-                fullWidth={true}
-                variant="outlined"
-                disabled={!isEditing}
-                sx={{
-                  "& .MuiInputBase-input.Mui-disabled": {
-                    WebkitTextFillColor: "#000000",
-                  },
-                }}
-                {...register("extra.0")}
-              />
-            </div>
-            <div className="mb-8">
-              <div>API Secret</div>
-              <TextField
-                fullWidth={true}
-                variant="outlined"
-                disabled={!isEditing}
-                sx={{
-                  "& .MuiInputBase-input.Mui-disabled": {
-                    WebkitTextFillColor: "#000000",
-                  },
-                }}
-                {...register("extra.1")}
-              />
-            </div>
-          </>
-        )}
-
         <div>
           <h2>Sites</h2>
           <Typography variant="body2" className="mb-4">
@@ -715,19 +688,26 @@ const ThirdPartyConfigsDetailsPage = () => {
                       />
                     </div>
                     <div className="w-8" />
-                    <div>
-                      <div>Client ID (Defined by 3rd party)</div>
-                      <TextField
-                        disabled={!isEditing}
-                        sx={{
-                          "& .MuiInputBase-input.Mui-disabled": {
-                            WebkitTextFillColor: "#000000",
-                          },
-                        }}
-                        {...register(`groups.${groupIndex}.clientId` as const)}
-                      />
-                    </div>
-                    <div className="w-8" />
+                    {/* Setel authenticates with the site's API key instead. */}
+                    {integrator !== "setel" && (
+                      <>
+                        <div>
+                          <div>Client ID (Defined by 3rd party)</div>
+                          <TextField
+                            disabled={!isEditing}
+                            sx={{
+                              "& .MuiInputBase-input.Mui-disabled": {
+                                WebkitTextFillColor: "#000000",
+                              },
+                            }}
+                            {...register(
+                              `groups.${groupIndex}.clientId` as const,
+                            )}
+                          />
+                        </div>
+                        <div className="w-8" />
+                      </>
+                    )}
                     <div>
                       <div>Vendor Location ID</div>
                       <TextField
@@ -743,6 +723,38 @@ const ThirdPartyConfigsDetailsPage = () => {
                       />
                     </div>
                   </div>
+                  {integrator === "setel" && (
+                    <div className="pl-12">
+                      <div className="mt-4">
+                        <div>API Key</div>
+                        <TextField
+                          fullWidth={true}
+                          disabled={!isEditing}
+                          sx={{
+                            "& .MuiInputBase-input.Mui-disabled": {
+                              WebkitTextFillColor: "#000000",
+                            },
+                          }}
+                          {...register(`groups.${groupIndex}.apiKey` as const)}
+                        />
+                      </div>
+                      <div className="mt-4">
+                        <div>API Secret</div>
+                        <TextField
+                          fullWidth={true}
+                          disabled={!isEditing}
+                          sx={{
+                            "& .MuiInputBase-input.Mui-disabled": {
+                              WebkitTextFillColor: "#000000",
+                            },
+                          }}
+                          {...register(
+                            `groups.${groupIndex}.apiSecret` as const,
+                          )}
+                        />
+                      </div>
+                    </div>
+                  )}
                   <div className="pl-12">
                     <GroupFacilities
                       control={control}
@@ -763,6 +775,8 @@ const ThirdPartyConfigsDetailsPage = () => {
                   providerId: "",
                   clientId: "",
                   vendorLocationId: "",
+                  apiKey: "",
+                  apiSecret: "",
                   facilities: [],
                 });
               }}
@@ -797,10 +811,6 @@ const buildExtraDataForVendor = (
   if (vendor == "tng") {
     out.set("sshKey", input[0]);
   }
-  if (vendor == "setel") {
-    out.set("apiKey", input[0]);
-    out.set("apiSecret", input[1]);
-  }
   return out;
 };
 
@@ -811,10 +821,6 @@ const buildExtraDataForForm = (
   const out = new Map<string, any>();
   if (vendor == "tng") {
     out.set("extra.0", data["sshKey"]);
-  }
-  if (vendor == "setel") {
-    out.set("extra.0", data["apiKey"]);
-    out.set("extra.1", data["apiSecret"]);
   }
   return out;
 };

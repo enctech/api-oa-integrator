@@ -81,6 +81,9 @@ export interface PlazaGroup {
   // Per site, not per facility: every facility on a site reports to the same
   // vendor location.
   vendorLocationId: string;
+  // Setel issues these per site.
+  apiKey?: string;
+  apiSecret?: string;
   // OA facility IDs belonging to this site.
   facilities: string[];
 }

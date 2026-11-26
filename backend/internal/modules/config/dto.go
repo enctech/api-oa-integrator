@@ -34,9 +34,12 @@ type IntegratorConfig struct {
 
 // PlazaGroup is one site: the providerId S&B expects, the clientId the vendor
 // issued, the vendor location they map to, and the OA facilities it covers.
+// ApiKey and ApiSecret are Setel's, issued per site.
 type PlazaGroup struct {
 	ProviderId       int32    `json:"providerId,omitempty"`
 	ClientId         string   `json:"clientId,omitempty"`
 	VendorLocationId string   `json:"vendorLocationId,omitempty"`
+	ApiKey           string   `json:"apiKey,omitempty"`
+	ApiSecret        string   `json:"apiSecret,omitempty"`
 	Facilities       []string `json:"facilities"`
 }

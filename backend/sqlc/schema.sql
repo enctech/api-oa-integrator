@@ -91,6 +91,8 @@ create table integrator_site
     provider_id          int,
     client_id            varchar,
     vendor_location_id   varchar,
+    api_key              varchar,
+    api_secret           varchar,
     created_at           timestamp not null default NOW(),
     updated_at           timestamp not null default NOW()
 );

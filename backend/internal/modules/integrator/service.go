@@ -47,7 +47,7 @@ func getConfigFromIntegratorBasedOnIntegrator(client, locationId string) (Proces
 	case "tng":
 		return tng.Config{IntegratorConfig: cfg, PlazaId: site.VendorLocationID.String, ClientId: site.ClientID.String}, cfg, nil
 	case "setel":
-		return setel.Config{IntegratorConfig: cfg, LocationId: site.VendorLocationID.String, ClientId: site.ClientID.String}, cfg, nil
+		return setel.Config{IntegratorConfig: cfg, LocationId: site.VendorLocationID.String, ApiKey: site.ApiKey.String, ApiSecret: site.ApiSecret.String}, cfg, nil
 	default:
 		return nil, database.IntegratorConfig{}, errors.New(fmt.Sprintf("integrator %v not found", cfg.IntegratorName.String))
 	}
