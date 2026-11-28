@@ -61,3 +61,37 @@ mkdir -p ssl && cp web/cert/certificate.pem web/cert/private-key.pem ssl/
 start on it without `pg_upgrade`.
 
 Caddy rarely changes - only rebuild when Caddyfile is modified.
+
+## Local simulation
+
+`backend/cmd` holds two simulators for running the OA flow without S&B or
+real vendors. Seed the sim configs and sites once with
+`backend/cmd/sim-seed.sql` (it does not run on backend start).
+
+- `vendorsim` mocks TNG on `:9091` and Setel on `:9092`
+  (`go run ./cmd/vendorsim`). Signatures and API keys are not checked.
+  - `GET/POST /_sim/config` on either port reads or changes conditions at
+    runtime: reject plates, delay, low balance (failed charge), down (503).
+  - `GET /_sim/log?after=N` lists the last 200 vendor requests with request
+    and response bodies. Headers are not recorded.
+- `sbsim` plays S&B: it posts jobs to the backend and receives the final
+  messages (`go run ./cmd/sbsim -ui`, page at `http://localhost:9090/ui`).
+  - The page animates entry and exit, edits the vendorsim conditions, and
+    logs every S&B job and vendor request in order, each row expandable.
+  - `ui.html` is embedded with `go:embed`; restart `sbsim` after editing it.
+  - `-facility` (or the page's Facility field) picks the facility. 9999 routes
+    to the `sim-tng`/`sim-setel` configs. Any facility whose site belongs to
+    a config with a real vendor URL calls that vendor, and its requests do not
+    appear in the vendor log.
+- Real vendor credentials go in the local DB only, never in git or
+  `sim-seed.sql`.
+
+## Leave loop timeout
+
+After an entry is accepted, the backend waits for ENTRY LEAVE_LOOP. If it does
+not arrive in time, it cancels the vendor session and records the step
+`entry_cancelled_no_leave_loop`; later jobs for that transaction get an empty
+final message. The timeout is `integrator_config.leave_loop_timeout_sec`
+(default 30), overridden per site by `integrator_site.leave_loop_timeout_sec`.
+Both are set on the integrator config page. The timer is in memory, so a
+backend restart drops pending cancels.
