@@ -115,8 +115,11 @@ func (c Config) verifyVehicle(plateNumber, entryLane string) error {
 	if err != nil {
 		return errors.New(fmt.Sprintf("tng error: %v", err))
 	}
-	responseBody := data["response"].(map[string]any)["body"]
-	if responseBody.(map[string]any)["responseInfo"].(map[string]any)["responseCode"].(string) != "000" {
+	code, responseBody, err := responseCode(data)
+	if err != nil {
+		return err
+	}
+	if code != "000" {
 		return errors.New(fmt.Sprintf("tng error: fail to verify vehicle %v", responseBody))
 	}
 	if resp.StatusCode != http.StatusOK {
@@ -201,8 +204,10 @@ func (c Config) VoidTransaction(plateNumber, transactionId, reason string) error
 	if err != nil {
 		return errors.New(fmt.Sprintf("tng error: %v", err))
 	}
-	responseBody := data["response"].(map[string]any)["body"]
-	statusCode := responseBody.(map[string]any)["responseInfo"].(map[string]any)["responseCode"].(string)
+	statusCode, responseBody, err := responseCode(data)
+	if err != nil {
+		return err
+	}
 	if statusCode != statusCodeSuccess && statusCode != statusCodeDuplicateTransaction {
 		return errors.New(fmt.Sprintf("fail to perform transaction %v", responseBody))
 	}
@@ -308,8 +313,10 @@ func (c Config) PerformTransaction(vendorReferenceId, locationId, plateNumber, e
 	if err != nil {
 		return body, taxData, nil, errors.New(fmt.Sprintf("tng error: %v", err))
 	}
-	responseBody := data["response"].(map[string]any)["body"]
-	statusCode := responseBody.(map[string]any)["responseInfo"].(map[string]any)["responseCode"].(string)
+	statusCode, _, err := responseCode(data)
+	if err != nil {
+		return body, taxData, nil, err
+	}
 	if statusCode != statusCodeSuccess && statusCode != statusCodeDuplicateTransaction {
 		return body, taxData, nil, errors.New(fmt.Sprintf("response code is not %v or %v", statusCodeSuccess, statusCodeDuplicateTransaction))
 	}
@@ -385,4 +392,18 @@ func calculatePercentSurchargeAmount(txnAmt, tax, surc float64) TaxCalculation {
 		parkingAmt:      parkingAmt,
 		parkingTaxAmt:   parkingTaxAmt,
 	}
+}
+
+// responseCode reads response.body.responseInfo.responseCode. A reply
+// without it, such as a gateway error page, is an error instead of a panic
+// that takes the whole service down.
+func responseCode(data map[string]any) (string, map[string]any, error) {
+	response, _ := data["response"].(map[string]any)
+	body, _ := response["body"].(map[string]any)
+	info, _ := body["responseInfo"].(map[string]any)
+	code, ok := info["responseCode"].(string)
+	if !ok {
+		return "", body, fmt.Errorf("tng error: unexpected response %v", data)
+	}
+	return code, body, nil
 }

@@ -90,3 +90,16 @@ func Test_calculateExactSurchargeAmount(t *testing.T) {
 		})
 	}
 }
+
+func TestResponseCode(t *testing.T) {
+	ok := map[string]any{"response": map[string]any{"body": map[string]any{"responseInfo": map[string]any{"responseCode": "000"}}}}
+	if code, _, err := responseCode(ok); err != nil || code != "000" {
+		t.Fatal(code, err)
+	}
+	// Gateway errors and other replies without the envelope must not panic.
+	for _, bad := range []map[string]any{nil, {"message": "Service unavailable"}, {"response": "x"}, {"response": map[string]any{"body": nil}}} {
+		if _, _, err := responseCode(bad); err == nil {
+			t.Fatalf("want error for %v", bad)
+		}
+	}
+}
