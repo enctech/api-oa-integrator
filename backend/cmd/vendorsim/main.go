@@ -7,15 +7,22 @@
 //
 // Signatures and api keys are not checked. Values the flow does not read are
 // random.
+//
+// GET/POST /_sim/config on either port reads or changes the conditions below
+// while running; sbsim -ui edits them from its page. GET /_sim/log?after=N
+// lists the vendor requests received since entry N, which the page shows.
 package main
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/json"
 	"flag"
+	"io"
 	"log"
 	"math/big"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -34,10 +41,64 @@ var (
 var (
 	mu       sync.Mutex
 	sessions = map[string]map[string]any{} // Setel sessionId -> session
+
+	// Set from -fail-charge at start, then per vendor through /_sim/config.
+	// *failCharge stays checked too so tests can flip both at once.
+	tngFailCharge, setelFailCharge bool
+	tngDown, setelDown             bool // every request answers 503
 )
+
+// simConfig is the /_sim/config body.
+type simConfig struct {
+	TngDelayMs      int64  `json:"tngDelayMs"`
+	SetelDelayMs    int64  `json:"setelDelayMs"`
+	TngReject       string `json:"tngReject"`
+	SetelReject     string `json:"setelReject"`
+	TngFailCharge   bool   `json:"tngFailCharge"`
+	SetelFailCharge bool   `json:"setelFailCharge"`
+	TngDown         bool   `json:"tngDown"`
+	SetelDown       bool   `json:"setelDown"`
+}
+
+func current() simConfig {
+	mu.Lock()
+	defer mu.Unlock()
+	return simConfig{
+		TngDelayMs: tngDelay.Milliseconds(), SetelDelayMs: setelDelay.Milliseconds(),
+		TngReject: *tngReject, SetelReject: *setelReject,
+		TngFailCharge: *failCharge || tngFailCharge, SetelFailCharge: *failCharge || setelFailCharge,
+		TngDown: tngDown, SetelDown: setelDown,
+	}
+}
+
+// simConfigRoute serves /_sim/config. CORS is open: it is a local simulator.
+func simConfigRoute(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+	switch r.Method {
+	case http.MethodOptions:
+		return
+	case http.MethodPost:
+		var c simConfig
+		if err := json.NewDecoder(r.Body).Decode(&c); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"message": err.Error()})
+			return
+		}
+		mu.Lock()
+		*tngDelay = time.Duration(c.TngDelayMs) * time.Millisecond
+		*setelDelay = time.Duration(c.SetelDelayMs) * time.Millisecond
+		*tngReject, *setelReject = c.TngReject, c.SetelReject
+		*failCharge, tngFailCharge, setelFailCharge = false, c.TngFailCharge, c.SetelFailCharge
+		tngDown, setelDown = c.TngDown, c.SetelDown
+		mu.Unlock()
+		log.Printf("conditions %+v", c)
+	}
+	writeJSON(w, http.StatusOK, current())
+}
 
 func main() {
 	flag.Parse()
+	tngFailCharge, setelFailCharge = *failCharge, *failCharge
 
 	errs := make(chan error)
 	serve := func(name, addr string, h http.HandlerFunc) {
@@ -47,8 +108,8 @@ func main() {
 		log.Printf("%s on %s", name, addr)
 		go func() { errs <- http.ListenAndServe(addr, h) }()
 	}
-	serve("tng", *tngListen, tngRoute)
-	serve("setel", *setelListen, setelRoute)
+	serve("tng", *tngListen, record("tng", tngRoute))
+	serve("setel", *setelListen, record("setel", setelRoute))
 	log.Fatal(<-errs)
 }
 
@@ -56,9 +117,15 @@ func main() {
 // methods and path wildcards.
 
 func tngRoute(w http.ResponseWriter, r *http.Request) {
-	time.Sleep(*tngDelay)
+	if simRoute(w, r) {
+		return
+	}
+	c := current()
+	time.Sleep(time.Duration(c.TngDelayMs) * time.Millisecond)
 	log.Printf("tng   %s %s", r.Method, r.URL.Path)
 	switch {
+	case c.TngDown:
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"message": "Service unavailable"})
 	case r.Method == http.MethodPost && r.URL.Path == "/falcon/device/status":
 		tngVerify(w, r)
 	case r.Method == http.MethodPost && r.URL.Path == "/falcon/parking/transaction":
@@ -72,8 +139,16 @@ func tngRoute(w http.ResponseWriter, r *http.Request) {
 
 // setelRoute serves /parking/sessions[/{id}[/close|/charge]].
 func setelRoute(w http.ResponseWriter, r *http.Request) {
-	time.Sleep(*setelDelay)
+	if simRoute(w, r) {
+		return
+	}
+	c := current()
+	time.Sleep(time.Duration(c.SetelDelayMs) * time.Millisecond)
 	log.Printf("setel %s %s", r.Method, r.URL.Path)
+	if c.SetelDown {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"message": "Service unavailable"})
+		return
+	}
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
 	if len(parts) < 2 || parts[0] != "parking" || parts[1] != "sessions" {
 		writeJSON(w, http.StatusNotFound, map[string]any{"message": "no route"})
@@ -90,6 +165,95 @@ func setelRoute(w http.ResponseWriter, r *http.Request) {
 		setelVoid(w, r, parts[2])
 	default:
 		writeJSON(w, http.StatusNotFound, map[string]any{"message": "no route"})
+	}
+}
+
+// simRoute serves the /_sim/ control paths and reports whether it did.
+func simRoute(w http.ResponseWriter, r *http.Request) bool {
+	switch r.URL.Path {
+	case "/_sim/config":
+		simConfigRoute(w, r)
+	case "/_sim/log":
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		after, _ := strconv.Atoi(r.URL.Query().Get("after"))
+		writeJSON(w, http.StatusOK, callsAfter(after))
+	default:
+		return false
+	}
+	return true
+}
+
+// ---- request log ----
+
+// call is one vendor request as the backend sent it and what it got back.
+type call struct {
+	Seq      int    `json:"seq"`
+	Vendor   string `json:"vendor"`
+	Method   string `json:"method"`
+	Path     string `json:"path"`
+	Request  string `json:"request"`
+	Status   int    `json:"status"`
+	Response string `json:"response"`
+	Ms       int64  `json:"ms"`
+	At       int64  `json:"at"` // unix ms the request arrived
+}
+
+const maxCalls = 200
+
+var (
+	callsMu sync.Mutex
+	calls   []call
+	lastSeq int
+)
+
+func callsAfter(after int) []call {
+	callsMu.Lock()
+	defer callsMu.Unlock()
+	out := []call{}
+	for _, c := range calls {
+		if c.Seq > after {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+type recorder struct {
+	http.ResponseWriter
+	status int
+	body   bytes.Buffer
+}
+
+func (r *recorder) WriteHeader(code int) { r.status = code; r.ResponseWriter.WriteHeader(code) }
+func (r *recorder) Write(b []byte) (int, error) {
+	r.body.Write(b)
+	return r.ResponseWriter.Write(b)
+}
+
+// record keeps the last maxCalls vendor requests for /_sim/log. Headers are
+// left out: the Setel ones carry the site's api key and secret.
+func record(vendor string, h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/_sim/") {
+			h(w, r)
+			return
+		}
+		req, _ := io.ReadAll(r.Body)
+		r.Body = io.NopCloser(bytes.NewReader(req))
+		rec := &recorder{ResponseWriter: w, status: http.StatusOK}
+		start := time.Now()
+		h(rec, r)
+		callsMu.Lock()
+		lastSeq++
+		calls = append(calls, call{
+			Seq: lastSeq, Vendor: vendor, Method: r.Method, Path: r.URL.RequestURI(),
+			Request: string(req), Status: rec.status, Response: rec.body.String(),
+			Ms: time.Since(start).Milliseconds(), At: start.UnixMilli(),
+		})
+		if len(calls) > maxCalls {
+			calls = calls[len(calls)-maxCalls:]
+		}
+		callsMu.Unlock()
 	}
 }
 
@@ -111,7 +275,7 @@ func tngVerify(w http.ResponseWriter, r *http.Request) {
 	var req tngRequest
 	_ = json.NewDecoder(r.Body).Decode(&req)
 	plate := req.Request.Body.DeviceInfo.DeviceNo
-	if rejected(*tngReject, plate) {
+	if rejected(current().TngReject, plate) {
 		log.Printf("   tng reject %s", plate)
 		tngReply(w, req, "010", "Vehicle not registered")
 		return
@@ -122,7 +286,7 @@ func tngVerify(w http.ResponseWriter, r *http.Request) {
 func tngTransaction(w http.ResponseWriter, r *http.Request) {
 	var req tngRequest
 	_ = json.NewDecoder(r.Body).Decode(&req)
-	if *failCharge {
+	if current().TngFailCharge {
 		tngReply(w, req, "051", "Insufficient balance")
 		return
 	}
@@ -166,7 +330,7 @@ func setelCreate(w http.ResponseWriter, r *http.Request) {
 		LocationCode string `json:"locationCode"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&req)
-	if rejected(*setelReject, req.PlateNumber) {
+	if rejected(current().SetelReject, req.PlateNumber) {
 		log.Printf("   setel reject %s", req.PlateNumber)
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"message": "Vehicle not registered"})
 		return
@@ -209,7 +373,7 @@ func setelCharge(w http.ResponseWriter, id string) {
 	if !ok {
 		return
 	}
-	if *failCharge {
+	if current().SetelFailCharge {
 		writeJSON(w, http.StatusPaymentRequired, map[string]any{"message": "Charge declined"})
 		return
 	}
