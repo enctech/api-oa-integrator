@@ -175,12 +175,79 @@ func handleIdentificationEntry(c echo.Context, job *Job, metadata *RequestMetada
 			},
 			PaymentInformation: BuildPaymentInformation(nil),
 		}, successfulVendor)
+		watchLeaveLoopEntry(btid, config, sessionIds[successfulVendor], metadata)
 	}()
 
 	if c.Request().Header.Get("istest") != "" {
 		c.Response().Header().Set("btid", btid)
 		c.Response().Header().Set("customerId", data.Customerid.String)
 	}
+}
+
+// stepEntryCancelled marks an entry whose LEAVE_LOOP never came: the vendor
+// session is cancelled and a late leave loop or exit gets an empty final
+// message.
+const stepEntryCancelled = "entry_cancelled_no_leave_loop"
+
+func entryCancelled(t database.OaTransaction) bool {
+	var extra map[string]any
+	_ = json.Unmarshal(t.Extra.RawMessage, &extra)
+	return extra["steps"] == stepEntryCancelled
+}
+
+// watchLeaveLoopEntry waits the leave loop timeout after a successful entry
+// identification. If the entry is still at identification_entry_done the
+// vehicle never drove in, so the vendor session is cancelled.
+// ponytail: in-memory wait, lost on restart; sweep identification_entry_done rows if that matters.
+func watchLeaveLoopEntry(btid string, cfg database.IntegratorConfig, sessionId string, metadata *RequestMetadata) {
+	timeout := leaveLoopTimeout(cfg, metadata.facility)
+	time.Sleep(timeout)
+
+	oaTxn, err := database.New(database.D()).GetLatestOATransaction(context.Background(), btid)
+	if err != nil {
+		logger.LogData("error", fmt.Sprintf("leave loop watch: get btid=%s: %v", btid, err), nil)
+		return
+	}
+	var extra map[string]any
+	_ = json.Unmarshal(oaTxn.Extra.RawMessage, &extra)
+	if extra["steps"] != "identification_entry_done" {
+		return
+	}
+
+	vendor := cfg.Name.String
+	logger.LogData("warn", fmt.Sprintf("no entry leave loop within %v, cancelling %s session for btid=%s", timeout, vendor, btid), nil)
+	integrator.CancelEntry(sessionId, vendor, metadata.facility)
+
+	jsonStr, _ := json.Marshal(map[string]any{"steps": stepEntryCancelled})
+	if _, err = database.New(database.D()).CreateOATransaction(context.Background(), database.CreateOATransactionParams{
+		Businesstransactionid: btid,
+		Device:                oaTxn.Device,
+		Facility:              oaTxn.Facility,
+		Jobid:                 oaTxn.Jobid,
+		Lpn:                   oaTxn.Lpn,
+		Customerid:            oaTxn.Customerid,
+		Extra:                 pqtype.NullRawMessage{Valid: true, RawMessage: jsonStr},
+		EntryLane:             oaTxn.EntryLane,
+		IntegratorID:          oaTxn.IntegratorID,
+	}); err != nil {
+		logger.LogData("error", fmt.Sprintf("leave loop watch: save cancel for btid=%s: %v", btid, err), nil)
+	}
+}
+
+// leaveLoopTimeout is the site's override when set, else the config's.
+func leaveLoopTimeout(cfg database.IntegratorConfig, facility string) time.Duration {
+	sec := cfg.LeaveLoopTimeoutSec
+	site, err := database.New(database.D()).GetSiteByConfigAndFacility(context.Background(), database.GetSiteByConfigAndFacilityParams{
+		IntegratorConfigID: cfg.ID,
+		Facility:           facility,
+	})
+	if err == nil && site.LeaveLoopTimeoutSec.Valid && site.LeaveLoopTimeoutSec.Int32 > 0 {
+		sec = site.LeaveLoopTimeoutSec.Int32
+	}
+	if sec <= 0 {
+		sec = 30
+	}
+	return time.Duration(sec) * time.Second
 }
 
 func handleLeaveLoopEntry(job *Job, metadata *RequestMetadata) {
@@ -208,6 +275,11 @@ func handleLeaveLoopEntry(job *Job, metadata *RequestMetadata) {
 
 	btid := job.BusinessTransaction.ID
 	oaTxn, err := database.New(database.D()).GetLatestOATransaction(context.Background(), btid)
+	if entryCancelled(oaTxn) {
+		logger.LogData("warn", fmt.Sprintf("leave loop after the entry was cancelled for btid=%s", btid), nil)
+		go sendEmptyFinalMessage(metadata)
+		return
+	}
 
 	_, _ = database.New(database.D()).CreateOATransaction(context.Background(), database.CreateOATransactionParams{
 		Businesstransactionid: btid,
@@ -250,6 +322,11 @@ func handleIdentificationExit(job *Job, metadata *RequestMetadata) {
 	lane := job.TimeAndPlace.Device.DeviceNumber
 	btid := job.BusinessTransaction.ID
 	oaTxn, err := database.New(database.D()).GetLatestOATransaction(context.Background(), btid)
+	if entryCancelled(oaTxn) {
+		logger.LogData("warn", fmt.Sprintf("exit for an entry cancelled without leave loop, btid=%s", btid), nil)
+		go sendEmptyFinalMessage(metadata)
+		return
+	}
 	config, err := database.New(database.D()).GetIntegratorConfig(context.Background(), oaTxn.IntegratorID.UUID)
 
 	if err != nil {

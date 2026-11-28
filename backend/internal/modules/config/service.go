@@ -108,16 +108,17 @@ func deleteSnbConfig(ctx context.Context, in uuid.UUID) error {
 func createIntegratorConfig(ctx context.Context, in IntegratorConfig) (IntegratorConfig, error) {
 	extraData, err := json.Marshal(in.Extra)
 	config, err := database.New(database.D()).CreateIntegratorConfig(ctx, database.CreateIntegratorConfigParams{
-		SpID:               sql.NullString{String: in.ServiceProviderId, Valid: in.ServiceProviderId != ""},
-		Name:               sql.NullString{String: in.Name, Valid: in.Name != ""},
-		DisplayName:        sql.NullString{String: in.DisplayName, Valid: in.DisplayName != ""},
-		InsecureSkipVerify: sql.NullBool{Bool: in.InsecureSkipVerify, Valid: true},
-		Url:                sql.NullString{String: in.Url, Valid: in.Url != ""},
-		IntegratorName:     sql.NullString{String: in.IntegratorName, Valid: in.Url != ""},
-		Extra:              pqtype.NullRawMessage{RawMessage: extraData, Valid: extraData != nil || len(extraData) > 0},
-		Surcharge:          sql.NullString{String: fmt.Sprintf("%f", in.Surcharge), Valid: true},
-		TaxRate:            sql.NullString{String: fmt.Sprintf("%f", in.TaxRate), Valid: true},
-		SurchangeType:      database.NullSurchargeType{SurchargeType: in.SurchargeType, Valid: true},
+		SpID:                sql.NullString{String: in.ServiceProviderId, Valid: in.ServiceProviderId != ""},
+		Name:                sql.NullString{String: in.Name, Valid: in.Name != ""},
+		DisplayName:         sql.NullString{String: in.DisplayName, Valid: in.DisplayName != ""},
+		InsecureSkipVerify:  sql.NullBool{Bool: in.InsecureSkipVerify, Valid: true},
+		Url:                 sql.NullString{String: in.Url, Valid: in.Url != ""},
+		IntegratorName:      sql.NullString{String: in.IntegratorName, Valid: in.Url != ""},
+		Extra:               pqtype.NullRawMessage{RawMessage: extraData, Valid: extraData != nil || len(extraData) > 0},
+		Surcharge:           sql.NullString{String: fmt.Sprintf("%f", in.Surcharge), Valid: true},
+		TaxRate:             sql.NullString{String: fmt.Sprintf("%f", in.TaxRate), Valid: true},
+		SurchangeType:       database.NullSurchargeType{SurchargeType: in.SurchargeType, Valid: true},
+		LeaveLoopTimeoutSec: leaveLoopTimeoutOrDefault(in.LeaveLoopTimeoutSec),
 	})
 	if err != nil {
 		logger.LogData("error", fmt.Sprintf("error create integrator config %v", err), nil)
@@ -142,17 +143,18 @@ func createIntegratorConfig(ctx context.Context, in IntegratorConfig) (Integrato
 	}
 
 	return IntegratorConfig{
-		IntegratorName:     config.IntegratorName.String,
-		Id:                 config.ID.String(),
-		ServiceProviderId:  config.SpID.String,
-		Name:               config.Name.String,
-		InsecureSkipVerify: config.InsecureSkipVerify.Bool,
-		Groups:             groups,
-		Url:                config.Url.String,
-		Extra:              extra,
-		SurchargeType:      config.SurchangeType.SurchargeType,
-		Surcharge:          surchRes,
-		TaxRate:            taxRateRes,
+		IntegratorName:      config.IntegratorName.String,
+		Id:                  config.ID.String(),
+		ServiceProviderId:   config.SpID.String,
+		Name:                config.Name.String,
+		InsecureSkipVerify:  config.InsecureSkipVerify.Bool,
+		Groups:              groups,
+		Url:                 config.Url.String,
+		Extra:               extra,
+		LeaveLoopTimeoutSec: config.LeaveLoopTimeoutSec,
+		SurchargeType:       config.SurchangeType.SurchargeType,
+		Surcharge:           surchRes,
+		TaxRate:             taxRateRes,
 	}, nil
 }
 
@@ -170,15 +172,16 @@ func getIntegratorConfigs(ctx context.Context) ([]IntegratorConfig, error) {
 		var extra map[string]string
 		_ = json.Unmarshal(config.Extra.RawMessage, &extra)
 		out = append(out, IntegratorConfig{
-			DisplayName:        config.DisplayName.String,
-			IntegratorName:     config.IntegratorName.String,
-			Id:                 config.ID.String(),
-			ServiceProviderId:  config.SpID.String,
-			Name:               config.Name.String,
-			InsecureSkipVerify: config.InsecureSkipVerify.Bool,
-			Groups:             groups,
-			Url:                config.Url.String,
-			Extra:              extra,
+			DisplayName:         config.DisplayName.String,
+			IntegratorName:      config.IntegratorName.String,
+			Id:                  config.ID.String(),
+			ServiceProviderId:   config.SpID.String,
+			Name:                config.Name.String,
+			InsecureSkipVerify:  config.InsecureSkipVerify.Bool,
+			Groups:              groups,
+			Url:                 config.Url.String,
+			Extra:               extra,
+			LeaveLoopTimeoutSec: config.LeaveLoopTimeoutSec,
 		})
 	}
 
@@ -207,35 +210,37 @@ func getIntegratorConfig(ctx context.Context, id uuid.UUID) (IntegratorConfig, e
 		taxRate = s
 	}
 	return IntegratorConfig{
-		DisplayName:        config.DisplayName.String,
-		IntegratorName:     config.IntegratorName.String,
-		Id:                 config.ID.String(),
-		ServiceProviderId:  config.SpID.String,
-		Name:               config.Name.String,
-		InsecureSkipVerify: config.InsecureSkipVerify.Bool,
-		Groups:             groups,
-		Url:                config.Url.String,
-		Extra:              extra,
-		SurchargeType:      config.SurchangeType.SurchargeType,
-		Surcharge:          surcharge,
-		TaxRate:            taxRate,
+		DisplayName:         config.DisplayName.String,
+		IntegratorName:      config.IntegratorName.String,
+		Id:                  config.ID.String(),
+		ServiceProviderId:   config.SpID.String,
+		Name:                config.Name.String,
+		InsecureSkipVerify:  config.InsecureSkipVerify.Bool,
+		Groups:              groups,
+		Url:                 config.Url.String,
+		Extra:               extra,
+		LeaveLoopTimeoutSec: config.LeaveLoopTimeoutSec,
+		SurchargeType:       config.SurchangeType.SurchargeType,
+		Surcharge:           surcharge,
+		TaxRate:             taxRate,
 	}, nil
 }
 
 func updateIntegratorConfig(ctx context.Context, id uuid.UUID, in IntegratorConfig) (IntegratorConfig, error) {
 	extraData, err := json.Marshal(in.Extra)
 	config, err := database.New(database.D()).UpdateIntegratorConfig(ctx, database.UpdateIntegratorConfigParams{
-		ID:                 id,
-		SpID:               sql.NullString{String: in.ServiceProviderId, Valid: in.ServiceProviderId != ""},
-		Name:               sql.NullString{String: in.Name, Valid: in.Name != ""},
-		DisplayName:        sql.NullString{String: in.DisplayName, Valid: in.DisplayName != ""},
-		InsecureSkipVerify: sql.NullBool{Bool: in.InsecureSkipVerify, Valid: true},
-		Url:                sql.NullString{String: in.Url, Valid: in.Url != ""},
-		IntegratorName:     sql.NullString{String: in.IntegratorName, Valid: in.Url != ""},
-		Extra:              pqtype.NullRawMessage{RawMessage: extraData, Valid: extraData != nil || len(extraData) > 0},
-		Surcharge:          sql.NullString{String: fmt.Sprintf("%f", in.Surcharge), Valid: true},
-		TaxRate:            sql.NullString{String: fmt.Sprintf("%f", in.TaxRate), Valid: true},
-		SurchangeType:      database.NullSurchargeType{SurchargeType: in.SurchargeType, Valid: true},
+		ID:                  id,
+		SpID:                sql.NullString{String: in.ServiceProviderId, Valid: in.ServiceProviderId != ""},
+		Name:                sql.NullString{String: in.Name, Valid: in.Name != ""},
+		DisplayName:         sql.NullString{String: in.DisplayName, Valid: in.DisplayName != ""},
+		InsecureSkipVerify:  sql.NullBool{Bool: in.InsecureSkipVerify, Valid: true},
+		Url:                 sql.NullString{String: in.Url, Valid: in.Url != ""},
+		IntegratorName:      sql.NullString{String: in.IntegratorName, Valid: in.Url != ""},
+		Extra:               pqtype.NullRawMessage{RawMessage: extraData, Valid: extraData != nil || len(extraData) > 0},
+		Surcharge:           sql.NullString{String: fmt.Sprintf("%f", in.Surcharge), Valid: true},
+		TaxRate:             sql.NullString{String: fmt.Sprintf("%f", in.TaxRate), Valid: true},
+		SurchangeType:       database.NullSurchargeType{SurchargeType: in.SurchargeType, Valid: true},
+		LeaveLoopTimeoutSec: sql.NullInt32{Int32: in.LeaveLoopTimeoutSec, Valid: in.LeaveLoopTimeoutSec > 0},
 	})
 	if err != nil {
 		logger.LogData("error", fmt.Sprintf("error update integrator config %v", err), nil)
@@ -259,17 +264,18 @@ func updateIntegratorConfig(ctx context.Context, id uuid.UUID, in IntegratorConf
 	var extra map[string]string
 	_ = json.Unmarshal(config.Extra.RawMessage, &extra)
 	return IntegratorConfig{
-		IntegratorName:     config.IntegratorName.String,
-		Id:                 config.ID.String(),
-		ServiceProviderId:  config.SpID.String,
-		Name:               config.Name.String,
-		InsecureSkipVerify: config.InsecureSkipVerify.Bool,
-		Groups:             sitesFor(ctx, config.ID),
-		Url:                config.Url.String,
-		Extra:              extra,
-		SurchargeType:      config.SurchangeType.SurchargeType,
-		Surcharge:          surchRes,
-		TaxRate:            taxRateRes,
+		IntegratorName:      config.IntegratorName.String,
+		Id:                  config.ID.String(),
+		ServiceProviderId:   config.SpID.String,
+		Name:                config.Name.String,
+		InsecureSkipVerify:  config.InsecureSkipVerify.Bool,
+		Groups:              sitesFor(ctx, config.ID),
+		Url:                 config.Url.String,
+		Extra:               extra,
+		LeaveLoopTimeoutSec: config.LeaveLoopTimeoutSec,
+		SurchargeType:       config.SurchangeType.SurchargeType,
+		Surcharge:           surchRes,
+		TaxRate:             taxRateRes,
 	}, nil
 }
 
@@ -311,12 +317,13 @@ func sitesFor(ctx context.Context, configID uuid.UUID) []PlazaGroup {
 	out := make([]PlazaGroup, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, PlazaGroup{
-			ProviderId:       r.ProviderID.Int32,
-			ClientId:         r.ClientID.String,
-			VendorLocationId: r.VendorLocationID.String,
-			ApiKey:           r.ApiKey.String,
-			ApiSecret:        r.ApiSecret.String,
-			Facilities:       r.Facilities,
+			ProviderId:          r.ProviderID.Int32,
+			ClientId:            r.ClientID.String,
+			VendorLocationId:    r.VendorLocationID.String,
+			ApiKey:              r.ApiKey.String,
+			ApiSecret:           r.ApiSecret.String,
+			LeaveLoopTimeoutSec: nullInt32Ptr(r.LeaveLoopTimeoutSec),
+			Facilities:          r.Facilities,
 		})
 	}
 	return out
@@ -344,6 +351,10 @@ func replaceSites(ctx context.Context, configID uuid.UUID, groups []PlazaGroup) 
 			VendorLocationID:   sql.NullString{String: g.VendorLocationId, Valid: g.VendorLocationId != ""},
 			ApiKey:             sql.NullString{String: g.ApiKey, Valid: g.ApiKey != ""},
 			ApiSecret:          sql.NullString{String: g.ApiSecret, Valid: g.ApiSecret != ""},
+			LeaveLoopTimeoutSec: sql.NullInt32{
+				Int32: derefInt32(g.LeaveLoopTimeoutSec),
+				Valid: derefInt32(g.LeaveLoopTimeoutSec) > 0,
+			},
 		})
 		if err != nil {
 			return err
@@ -364,4 +375,28 @@ func replaceSites(ctx context.Context, configID uuid.UUID, groups []PlazaGroup) 
 		}
 	}
 	return tx.Commit()
+}
+
+// defaultLeaveLoopTimeoutSec matches the column default in migration 000023.
+const defaultLeaveLoopTimeoutSec = 30
+
+func leaveLoopTimeoutOrDefault(sec int32) int32 {
+	if sec > 0 {
+		return sec
+	}
+	return defaultLeaveLoopTimeoutSec
+}
+
+func nullInt32Ptr(n sql.NullInt32) *int32 {
+	if !n.Valid {
+		return nil
+	}
+	return &n.Int32
+}
+
+func derefInt32(p *int32) int32 {
+	if p == nil {
+		return 0
+	}
+	return *p
 }

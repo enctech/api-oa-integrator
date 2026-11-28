@@ -50,6 +50,7 @@ interface FormData {
   taxRate: number;
   surcharge: number;
   surchargeType: SurchargeType;
+  leaveLoopTimeoutSec: number;
   isInsecure: boolean;
   groups: {
     providerId: string;
@@ -57,6 +58,8 @@ interface FormData {
     vendorLocationId: string;
     apiKey: string;
     apiSecret: string;
+    // Empty uses the config's timeout.
+    leaveLoopTimeoutSec: string;
     // Objects rather than plain strings: useFieldArray cannot manage an array
     // of primitives. Flattened back to string[] on submit.
     facilities: { facility: string }[];
@@ -71,9 +74,8 @@ const facilityLabel = (
   oaConfigs: OAConfigResponse[],
 ) => {
   if (!facility) return "(unset)";
-  const name = oaConfigs.find((c) =>
-    (c.facilities || []).includes(facility),
-  )?.name;
+  const name = oaConfigs.find((c) => (c.facilities || []).includes(facility))
+    ?.name;
   return name ? `${facility}: ${name}` : facility;
 };
 
@@ -131,7 +133,11 @@ const GroupFacilities = ({
           {oaConfigs.flatMap((cfg) => [
             <ListSubheader key={cfg.id}>{cfg.name}</ListSubheader>,
             ...(cfg.facilities || []).map((f) => (
-              <MenuItem key={`${cfg.id}-${f}`} value={f} disabled={taken.has(f)}>
+              <MenuItem
+                key={`${cfg.id}-${f}`}
+                value={f}
+                disabled={taken.has(f)}
+              >
                 {f}
               </MenuItem>
             )),
@@ -169,6 +175,7 @@ const ThirdPartyConfigsDetailsPage = () => {
       taxRate: 5,
       surcharge: 0,
       surchargeType: "exact",
+      leaveLoopTimeoutSec: 30,
     },
   });
   let { id } = useParams();
@@ -248,6 +255,7 @@ const ThirdPartyConfigsDetailsPage = () => {
     setValue("taxRate", data.taxRate);
     setValue("surcharge", data.surcharge);
     setValue("surchargeType", data.surchargeType || "exact");
+    setValue("leaveLoopTimeoutSec", data.leaveLoopTimeoutSec || 30);
     replaceGroups(
       (data.groups || []).map((g) => ({
         providerId: g.providerId ? String(g.providerId) : "",
@@ -255,6 +263,9 @@ const ThirdPartyConfigsDetailsPage = () => {
         vendorLocationId: g.vendorLocationId || "",
         apiKey: g.apiKey || "",
         apiSecret: g.apiSecret || "",
+        leaveLoopTimeoutSec: g.leaveLoopTimeoutSec
+          ? String(g.leaveLoopTimeoutSec)
+          : "",
         facilities: (g.facilities || []).map((facility) => ({ facility })),
       })),
     );
@@ -284,6 +295,7 @@ const ThirdPartyConfigsDetailsPage = () => {
       vendorLocationId: g.vendorLocationId,
       apiKey: g.apiKey,
       apiSecret: g.apiSecret,
+      leaveLoopTimeoutSec: +g.leaveLoopTimeoutSec || undefined,
       facilities: (g.facilities || []).map((f) => f.facility).filter(Boolean),
     }));
 
@@ -301,6 +313,7 @@ const ThirdPartyConfigsDetailsPage = () => {
         surcharge: data.surcharge,
         taxRate: data.taxRate,
         surchargeType: data.surchargeType,
+        leaveLoopTimeoutSec: +data.leaveLoopTimeoutSec,
       } satisfies IntegratorConfigs);
       return;
     }
@@ -318,6 +331,7 @@ const ThirdPartyConfigsDetailsPage = () => {
       surcharge: data.surcharge,
       taxRate: data.taxRate,
       surchargeType: data.surchargeType,
+      leaveLoopTimeoutSec: +data.leaveLoopTimeoutSec,
     } satisfies IntegratorConfigs);
   };
 
@@ -450,6 +464,29 @@ const ThirdPartyConfigsDetailsPage = () => {
               {...register("serviceProviderId")}
             />
           </div>
+        </div>
+        <div className="mb-8">
+          <div>
+            Leave loop timeout (seconds)
+            <Tooltip
+              className="ml-2"
+              title="After a vehicle is identified at entry, how long to wait for LEAVE_LOOP before cancelling the vendor session. Each site can override it."
+            >
+              <InfoIcon />
+            </Tooltip>
+          </div>
+          <TextField
+            variant="outlined"
+            type="number"
+            inputProps={{ min: 1 }}
+            disabled={!isEditing}
+            sx={{
+              "& .MuiInputBase-input.Mui-disabled": {
+                WebkitTextFillColor: "#000000",
+              },
+            }}
+            {...register("leaveLoopTimeoutSec")}
+          />
         </div>
 
         <div className="mb-8 flex-1">
@@ -684,7 +721,9 @@ const ThirdPartyConfigsDetailsPage = () => {
                             WebkitTextFillColor: "#000000",
                           },
                         }}
-                        {...register(`groups.${groupIndex}.providerId` as const)}
+                        {...register(
+                          `groups.${groupIndex}.providerId` as const,
+                        )}
                       />
                     </div>
                     <div className="w-8" />
@@ -755,6 +794,23 @@ const ThirdPartyConfigsDetailsPage = () => {
                       </div>
                     </div>
                   )}
+                  <div className="pl-12 mt-4">
+                    <div>Leave loop timeout override (seconds)</div>
+                    <TextField
+                      type="number"
+                      inputProps={{ min: 1 }}
+                      placeholder="Use config's"
+                      disabled={!isEditing}
+                      sx={{
+                        "& .MuiInputBase-input.Mui-disabled": {
+                          WebkitTextFillColor: "#000000",
+                        },
+                      }}
+                      {...register(
+                        `groups.${groupIndex}.leaveLoopTimeoutSec` as const,
+                      )}
+                    />
+                  </div>
                   <div className="pl-12">
                     <GroupFacilities
                       control={control}
@@ -777,6 +833,7 @@ const ThirdPartyConfigsDetailsPage = () => {
                   vendorLocationId: "",
                   apiKey: "",
                   apiSecret: "",
+                  leaveLoopTimeoutSec: "",
                   facilities: [],
                 });
               }}

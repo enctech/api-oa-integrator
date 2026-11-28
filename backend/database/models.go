@@ -57,35 +57,37 @@ func (ns NullSurchargeType) Value() (driver.Value, error) {
 }
 
 type IntegratorConfig struct {
-	ID                 uuid.UUID
-	ClientID           sql.NullString
-	ProviderID         sql.NullInt32
-	Name               sql.NullString
-	DisplayName        sql.NullString
-	IntegratorName     sql.NullString
-	SpID               sql.NullString
-	PlazaIDMap         pqtype.NullRawMessage
-	Extra              pqtype.NullRawMessage
-	Url                sql.NullString
-	TaxRate            sql.NullString
-	Surcharge          sql.NullString
-	SurchangeType      NullSurchargeType
-	InsecureSkipVerify sql.NullBool
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
-	DeletedAt          sql.NullTime
+	ID                  uuid.UUID
+	ClientID            sql.NullString
+	ProviderID          sql.NullInt32
+	Name                sql.NullString
+	DisplayName         sql.NullString
+	IntegratorName      sql.NullString
+	SpID                sql.NullString
+	PlazaIDMap          pqtype.NullRawMessage
+	Extra               pqtype.NullRawMessage
+	Url                 sql.NullString
+	TaxRate             sql.NullString
+	Surcharge           sql.NullString
+	SurchangeType       NullSurchargeType
+	InsecureSkipVerify  sql.NullBool
+	LeaveLoopTimeoutSec int32
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+	DeletedAt           sql.NullTime
 }
 
 type IntegratorSite struct {
-	ID                 uuid.UUID
-	IntegratorConfigID uuid.UUID
-	ProviderID         sql.NullInt32
-	ClientID           sql.NullString
-	VendorLocationID   sql.NullString
-	ApiKey             sql.NullString
-	ApiSecret          sql.NullString
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
+	ID                  uuid.UUID
+	IntegratorConfigID  uuid.UUID
+	ProviderID          sql.NullInt32
+	ClientID            sql.NullString
+	VendorLocationID    sql.NullString
+	ApiKey              sql.NullString
+	ApiSecret           sql.NullString
+	LeaveLoopTimeoutSec sql.NullInt32
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
 }
 
 type IntegratorSiteFacility struct {

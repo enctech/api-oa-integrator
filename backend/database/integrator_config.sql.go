@@ -15,25 +15,27 @@ import (
 
 const createIntegratorConfig = `-- name: CreateIntegratorConfig :one
 insert into integrator_config (client_id, provider_id, name, sp_id, plaza_id_map, url, insecure_skip_verify,
-                               integrator_name, extra, tax_rate, surcharge, surchange_type, display_name)
-values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
-returning id, client_id, provider_id, name, display_name, integrator_name, sp_id, plaza_id_map, extra, url, tax_rate, surcharge, surchange_type, insecure_skip_verify, created_at, updated_at, deleted_at
+                               integrator_name, extra, tax_rate, surcharge, surchange_type, display_name,
+                               leave_loop_timeout_sec)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+returning id, client_id, provider_id, name, display_name, integrator_name, sp_id, plaza_id_map, extra, url, tax_rate, surcharge, surchange_type, insecure_skip_verify, leave_loop_timeout_sec, created_at, updated_at, deleted_at
 `
 
 type CreateIntegratorConfigParams struct {
-	ClientID           sql.NullString
-	ProviderID         sql.NullInt32
-	Name               sql.NullString
-	SpID               sql.NullString
-	PlazaIDMap         pqtype.NullRawMessage
-	Url                sql.NullString
-	InsecureSkipVerify sql.NullBool
-	IntegratorName     sql.NullString
-	Extra              pqtype.NullRawMessage
-	TaxRate            sql.NullString
-	Surcharge          sql.NullString
-	SurchangeType      NullSurchargeType
-	DisplayName        sql.NullString
+	ClientID            sql.NullString
+	ProviderID          sql.NullInt32
+	Name                sql.NullString
+	SpID                sql.NullString
+	PlazaIDMap          pqtype.NullRawMessage
+	Url                 sql.NullString
+	InsecureSkipVerify  sql.NullBool
+	IntegratorName      sql.NullString
+	Extra               pqtype.NullRawMessage
+	TaxRate             sql.NullString
+	Surcharge           sql.NullString
+	SurchangeType       NullSurchargeType
+	DisplayName         sql.NullString
+	LeaveLoopTimeoutSec int32
 }
 
 func (q *Queries) CreateIntegratorConfig(ctx context.Context, arg CreateIntegratorConfigParams) (IntegratorConfig, error) {
@@ -51,6 +53,7 @@ func (q *Queries) CreateIntegratorConfig(ctx context.Context, arg CreateIntegrat
 		arg.Surcharge,
 		arg.SurchangeType,
 		arg.DisplayName,
+		arg.LeaveLoopTimeoutSec,
 	)
 	var i IntegratorConfig
 	err := row.Scan(
@@ -68,6 +71,7 @@ func (q *Queries) CreateIntegratorConfig(ctx context.Context, arg CreateIntegrat
 		&i.Surcharge,
 		&i.SurchangeType,
 		&i.InsecureSkipVerify,
+		&i.LeaveLoopTimeoutSec,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -88,7 +92,7 @@ func (q *Queries) DeleteIntegratorConfig(ctx context.Context, id uuid.UUID) (sql
 }
 
 const getIntegratorConfig = `-- name: GetIntegratorConfig :one
-select id, client_id, provider_id, name, display_name, integrator_name, sp_id, plaza_id_map, extra, url, tax_rate, surcharge, surchange_type, insecure_skip_verify, created_at, updated_at, deleted_at
+select id, client_id, provider_id, name, display_name, integrator_name, sp_id, plaza_id_map, extra, url, tax_rate, surcharge, surchange_type, insecure_skip_verify, leave_loop_timeout_sec, created_at, updated_at, deleted_at
 from integrator_config
 where id = $1
   and deleted_at is null
@@ -112,6 +116,7 @@ func (q *Queries) GetIntegratorConfig(ctx context.Context, id uuid.UUID) (Integr
 		&i.Surcharge,
 		&i.SurchangeType,
 		&i.InsecureSkipVerify,
+		&i.LeaveLoopTimeoutSec,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -120,7 +125,7 @@ func (q *Queries) GetIntegratorConfig(ctx context.Context, id uuid.UUID) (Integr
 }
 
 const getIntegratorConfigByClient = `-- name: GetIntegratorConfigByClient :one
-select id, client_id, provider_id, name, display_name, integrator_name, sp_id, plaza_id_map, extra, url, tax_rate, surcharge, surchange_type, insecure_skip_verify, created_at, updated_at, deleted_at
+select id, client_id, provider_id, name, display_name, integrator_name, sp_id, plaza_id_map, extra, url, tax_rate, surcharge, surchange_type, insecure_skip_verify, leave_loop_timeout_sec, created_at, updated_at, deleted_at
 from integrator_config
 where client_id = $1
   and deleted_at is null
@@ -144,6 +149,7 @@ func (q *Queries) GetIntegratorConfigByClient(ctx context.Context, clientID sql.
 		&i.Surcharge,
 		&i.SurchangeType,
 		&i.InsecureSkipVerify,
+		&i.LeaveLoopTimeoutSec,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -152,7 +158,7 @@ func (q *Queries) GetIntegratorConfigByClient(ctx context.Context, clientID sql.
 }
 
 const getIntegratorConfigByName = `-- name: GetIntegratorConfigByName :one
-select id, client_id, provider_id, name, display_name, integrator_name, sp_id, plaza_id_map, extra, url, tax_rate, surcharge, surchange_type, insecure_skip_verify, created_at, updated_at, deleted_at
+select id, client_id, provider_id, name, display_name, integrator_name, sp_id, plaza_id_map, extra, url, tax_rate, surcharge, surchange_type, insecure_skip_verify, leave_loop_timeout_sec, created_at, updated_at, deleted_at
 from integrator_config
 where name = $1
   and deleted_at is null
@@ -176,6 +182,7 @@ func (q *Queries) GetIntegratorConfigByName(ctx context.Context, name sql.NullSt
 		&i.Surcharge,
 		&i.SurchangeType,
 		&i.InsecureSkipVerify,
+		&i.LeaveLoopTimeoutSec,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -184,7 +191,7 @@ func (q *Queries) GetIntegratorConfigByName(ctx context.Context, name sql.NullSt
 }
 
 const getIntegratorConfigs = `-- name: GetIntegratorConfigs :many
-select id, client_id, provider_id, name, display_name, integrator_name, sp_id, plaza_id_map, extra, url, tax_rate, surcharge, surchange_type, insecure_skip_verify, created_at, updated_at, deleted_at
+select id, client_id, provider_id, name, display_name, integrator_name, sp_id, plaza_id_map, extra, url, tax_rate, surcharge, surchange_type, insecure_skip_verify, leave_loop_timeout_sec, created_at, updated_at, deleted_at
 from integrator_config
 where deleted_at is null
 `
@@ -213,6 +220,7 @@ func (q *Queries) GetIntegratorConfigs(ctx context.Context) ([]IntegratorConfig,
 			&i.Surcharge,
 			&i.SurchangeType,
 			&i.InsecureSkipVerify,
+			&i.LeaveLoopTimeoutSec,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
@@ -244,27 +252,29 @@ set provider_id          = coalesce($2, provider_id),
     tax_rate             = coalesce($11, tax_rate),
     surcharge            = coalesce($12, surcharge),
     surchange_type       = coalesce($13, surchange_type),
-    display_name         = coalesce($14, display_name)
+    display_name         = coalesce($14, display_name),
+    leave_loop_timeout_sec = coalesce($15, leave_loop_timeout_sec)
 where id = $1
   and deleted_at is null
-returning id, client_id, provider_id, name, display_name, integrator_name, sp_id, plaza_id_map, extra, url, tax_rate, surcharge, surchange_type, insecure_skip_verify, created_at, updated_at, deleted_at
+returning id, client_id, provider_id, name, display_name, integrator_name, sp_id, plaza_id_map, extra, url, tax_rate, surcharge, surchange_type, insecure_skip_verify, leave_loop_timeout_sec, created_at, updated_at, deleted_at
 `
 
 type UpdateIntegratorConfigParams struct {
-	ID                 uuid.UUID
-	ProviderID         sql.NullInt32
-	ClientID           sql.NullString
-	Name               sql.NullString
-	SpID               sql.NullString
-	PlazaIDMap         pqtype.NullRawMessage
-	Url                sql.NullString
-	InsecureSkipVerify sql.NullBool
-	IntegratorName     sql.NullString
-	Extra              pqtype.NullRawMessage
-	TaxRate            sql.NullString
-	Surcharge          sql.NullString
-	SurchangeType      NullSurchargeType
-	DisplayName        sql.NullString
+	ID                  uuid.UUID
+	ProviderID          sql.NullInt32
+	ClientID            sql.NullString
+	Name                sql.NullString
+	SpID                sql.NullString
+	PlazaIDMap          pqtype.NullRawMessage
+	Url                 sql.NullString
+	InsecureSkipVerify  sql.NullBool
+	IntegratorName      sql.NullString
+	Extra               pqtype.NullRawMessage
+	TaxRate             sql.NullString
+	Surcharge           sql.NullString
+	SurchangeType       NullSurchargeType
+	DisplayName         sql.NullString
+	LeaveLoopTimeoutSec sql.NullInt32
 }
 
 func (q *Queries) UpdateIntegratorConfig(ctx context.Context, arg UpdateIntegratorConfigParams) (IntegratorConfig, error) {
@@ -283,6 +293,7 @@ func (q *Queries) UpdateIntegratorConfig(ctx context.Context, arg UpdateIntegrat
 		arg.Surcharge,
 		arg.SurchangeType,
 		arg.DisplayName,
+		arg.LeaveLoopTimeoutSec,
 	)
 	var i IntegratorConfig
 	err := row.Scan(
@@ -300,6 +311,7 @@ func (q *Queries) UpdateIntegratorConfig(ctx context.Context, arg UpdateIntegrat
 		&i.Surcharge,
 		&i.SurchangeType,
 		&i.InsecureSkipVerify,
+		&i.LeaveLoopTimeoutSec,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,

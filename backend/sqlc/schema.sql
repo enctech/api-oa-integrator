@@ -45,6 +45,7 @@ create table integrator_config
     surcharge            numeric,
     surchange_type       SURCHARGE_TYPE,
     insecure_skip_verify boolean            default false,
+    leave_loop_timeout_sec int    not null default 30,
     created_at           timestamp not null default NOW(),
     updated_at           timestamp not null default NOW(),
     deleted_at           timestamp
@@ -93,6 +94,7 @@ create table integrator_site
     vendor_location_id   varchar,
     api_key              varchar,
     api_secret           varchar,
+    leave_loop_timeout_sec int,
     created_at           timestamp not null default NOW(),
     updated_at           timestamp not null default NOW()
 );

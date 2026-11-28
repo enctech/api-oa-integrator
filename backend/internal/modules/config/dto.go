@@ -30,16 +30,22 @@ type IntegratorConfig struct {
 	TaxRate            float64                `json:"taxRate"`
 	Surcharge          float64                `json:"surcharge"`
 	SurchargeType      database.SurchargeType `json:"surchargeType,omitempty"`
+	// LeaveLoopTimeoutSec is how long entry waits for LEAVE_LOOP before the
+	// vendor session is cancelled. 0 on create means the default.
+	LeaveLoopTimeoutSec int32 `json:"leaveLoopTimeoutSec"`
 }
 
 // PlazaGroup is one site: the providerId S&B expects, the clientId the vendor
 // issued, the vendor location they map to, and the OA facilities it covers.
 // ApiKey and ApiSecret are Setel's, issued per site.
 type PlazaGroup struct {
-	ProviderId       int32    `json:"providerId,omitempty"`
-	ClientId         string   `json:"clientId,omitempty"`
-	VendorLocationId string   `json:"vendorLocationId,omitempty"`
-	ApiKey           string   `json:"apiKey,omitempty"`
-	ApiSecret        string   `json:"apiSecret,omitempty"`
-	Facilities       []string `json:"facilities"`
+	ProviderId       int32  `json:"providerId,omitempty"`
+	ClientId         string `json:"clientId,omitempty"`
+	VendorLocationId string `json:"vendorLocationId,omitempty"`
+	ApiKey           string `json:"apiKey,omitempty"`
+	ApiSecret        string `json:"apiSecret,omitempty"`
+	// LeaveLoopTimeoutSec overrides the config's value for this site; nil
+	// uses the config's.
+	LeaveLoopTimeoutSec *int32   `json:"leaveLoopTimeoutSec,omitempty"`
+	Facilities          []string `json:"facilities"`
 }

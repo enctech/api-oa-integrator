@@ -84,6 +84,8 @@ export interface PlazaGroup {
   // Setel issues these per site.
   apiKey?: string;
   apiSecret?: string;
+  // Overrides the config's leave loop timeout for this site.
+  leaveLoopTimeoutSec?: number;
   // OA facility IDs belonging to this site.
   facilities: string[];
 }
@@ -101,6 +103,8 @@ export interface IntegratorConfigs {
   taxRate: number;
   surcharge: number;
   surchargeType: SurchargeType;
+  // Seconds entry waits for LEAVE_LOOP before the vendor session is cancelled.
+  leaveLoopTimeoutSec: number;
 }
 
 export const getIntegratorConfigs = async () => {
@@ -139,6 +143,7 @@ export const updateIntegratorConfig = async (arg: IntegratorConfigs) => {
       taxRate: +arg.taxRate,
       surcharge: +arg.surcharge,
       surchargeType: arg.surchargeType,
+      leaveLoopTimeoutSec: +arg.leaveLoopTimeoutSec || 0,
     })
     .then((response) => response.data as IntegratorConfigs);
 };
@@ -159,6 +164,7 @@ export const createIntegratorConfig = async (arg: IntegratorConfigs) => {
       taxRate: +arg.taxRate,
       surcharge: +arg.surcharge,
       surchargeType: arg.surchargeType,
+      leaveLoopTimeoutSec: +arg.leaveLoopTimeoutSec || 0,
     })
     .then((response) => response.data as IntegratorConfigs);
 };

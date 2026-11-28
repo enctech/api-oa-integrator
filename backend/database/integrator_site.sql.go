@@ -31,18 +31,20 @@ func (q *Queries) AddSiteFacility(ctx context.Context, arg AddSiteFacilityParams
 }
 
 const createSite = `-- name: CreateSite :one
-insert into integrator_site (id, integrator_config_id, provider_id, client_id, vendor_location_id, api_key, api_secret)
-values (gen_random_uuid(), $1, $2, $3, $4, $5, $6)
-returning id, integrator_config_id, provider_id, client_id, vendor_location_id, api_key, api_secret, created_at, updated_at
+insert into integrator_site (id, integrator_config_id, provider_id, client_id, vendor_location_id, api_key, api_secret,
+                             leave_loop_timeout_sec)
+values (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7)
+returning id, integrator_config_id, provider_id, client_id, vendor_location_id, api_key, api_secret, leave_loop_timeout_sec, created_at, updated_at
 `
 
 type CreateSiteParams struct {
-	IntegratorConfigID uuid.UUID
-	ProviderID         sql.NullInt32
-	ClientID           sql.NullString
-	VendorLocationID   sql.NullString
-	ApiKey             sql.NullString
-	ApiSecret          sql.NullString
+	IntegratorConfigID  uuid.UUID
+	ProviderID          sql.NullInt32
+	ClientID            sql.NullString
+	VendorLocationID    sql.NullString
+	ApiKey              sql.NullString
+	ApiSecret           sql.NullString
+	LeaveLoopTimeoutSec sql.NullInt32
 }
 
 func (q *Queries) CreateSite(ctx context.Context, arg CreateSiteParams) (IntegratorSite, error) {
@@ -53,6 +55,7 @@ func (q *Queries) CreateSite(ctx context.Context, arg CreateSiteParams) (Integra
 		arg.VendorLocationID,
 		arg.ApiKey,
 		arg.ApiSecret,
+		arg.LeaveLoopTimeoutSec,
 	)
 	var i IntegratorSite
 	err := row.Scan(
@@ -63,6 +66,7 @@ func (q *Queries) CreateSite(ctx context.Context, arg CreateSiteParams) (Integra
 		&i.VendorLocationID,
 		&i.ApiKey,
 		&i.ApiSecret,
+		&i.LeaveLoopTimeoutSec,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -93,7 +97,7 @@ func (q *Queries) FacilityHasSite(ctx context.Context, facility string) (bool, e
 }
 
 const getSiteByConfigAndFacility = `-- name: GetSiteByConfigAndFacility :one
-select s.id, s.integrator_config_id, s.provider_id, s.client_id, s.vendor_location_id, s.api_key, s.api_secret, s.created_at, s.updated_at
+select s.id, s.integrator_config_id, s.provider_id, s.client_id, s.vendor_location_id, s.api_key, s.api_secret, s.leave_loop_timeout_sec, s.created_at, s.updated_at
 from integrator_site s
          join integrator_site_facility f on f.site_id = s.id
 where s.integrator_config_id = $1
@@ -118,6 +122,7 @@ func (q *Queries) GetSiteByConfigAndFacility(ctx context.Context, arg GetSiteByC
 		&i.VendorLocationID,
 		&i.ApiKey,
 		&i.ApiSecret,
+		&i.LeaveLoopTimeoutSec,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -125,7 +130,7 @@ func (q *Queries) GetSiteByConfigAndFacility(ctx context.Context, arg GetSiteByC
 }
 
 const getSitesByConfig = `-- name: GetSitesByConfig :many
-select s.id, s.integrator_config_id, s.provider_id, s.client_id, s.vendor_location_id, s.api_key, s.api_secret, s.created_at, s.updated_at,
+select s.id, s.integrator_config_id, s.provider_id, s.client_id, s.vendor_location_id, s.api_key, s.api_secret, s.leave_loop_timeout_sec, s.created_at, s.updated_at,
        coalesce(
                        array_agg(f.facility order by f.facility)
                        filter (where f.facility is not null),
@@ -139,16 +144,17 @@ order by s.created_at
 `
 
 type GetSitesByConfigRow struct {
-	ID                 uuid.UUID
-	IntegratorConfigID uuid.UUID
-	ProviderID         sql.NullInt32
-	ClientID           sql.NullString
-	VendorLocationID   sql.NullString
-	ApiKey             sql.NullString
-	ApiSecret          sql.NullString
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
-	Facilities         []string
+	ID                  uuid.UUID
+	IntegratorConfigID  uuid.UUID
+	ProviderID          sql.NullInt32
+	ClientID            sql.NullString
+	VendorLocationID    sql.NullString
+	ApiKey              sql.NullString
+	ApiSecret           sql.NullString
+	LeaveLoopTimeoutSec sql.NullInt32
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+	Facilities          []string
 }
 
 func (q *Queries) GetSitesByConfig(ctx context.Context, integratorConfigID uuid.UUID) ([]GetSitesByConfigRow, error) {
@@ -168,6 +174,7 @@ func (q *Queries) GetSitesByConfig(ctx context.Context, integratorConfigID uuid.
 			&i.VendorLocationID,
 			&i.ApiKey,
 			&i.ApiSecret,
+			&i.LeaveLoopTimeoutSec,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			pq.Array(&i.Facilities),
