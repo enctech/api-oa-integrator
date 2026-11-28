@@ -1,0 +1,31 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "backend",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": ["-c", "cd backend && go run ."],
+      "port": 1323
+    },
+    {
+      "name": "web",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": ["-c", "cd web && BROWSER=none PORT=3000 npm start"],
+      "port": 3000
+    },
+    {
+      "name": "vendorsim",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": ["-c", "cd backend && go run ./cmd/vendorsim"],
+      "port": 9091,
+      "url": "http://localhost:9091"
+    },
+    {
+      "name": "sbsim-ui",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": ["-c", "cd backend && go run ./cmd/sbsim -ui"],
+      "port": 9090,
+      "url": "http://localhost:9090"
+    }
+  ]
+}
