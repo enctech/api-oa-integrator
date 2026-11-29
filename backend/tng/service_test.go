@@ -3,6 +3,7 @@ package tng
 import (
 	"reflect"
 	"testing"
+	"time"
 )
 
 func Test_calculatePercentSurchargeAmount(t *testing.T) {
@@ -101,5 +102,16 @@ func TestResponseCode(t *testing.T) {
 		if _, _, err := responseCode(bad); err == nil {
 			t.Fatalf("want error for %v", bad)
 		}
+	}
+}
+
+// A missing or bad sshKey used to leave a nil signer that panicked in Sign.
+func TestBadKeyIsAnError(t *testing.T) {
+	c := Config{}
+	if err := c.VoidTransaction("WSIM1", "1", ""); err == nil {
+		t.Fatal("want error for missing sshKey")
+	}
+	if _, _, _, err := c.PerformTransaction("", "", "WSIM1", "1", "2", time.Now(), 1); err == nil {
+		t.Fatal("want error for missing sshKey")
 	}
 }

@@ -30,102 +30,97 @@ const timeOut = time.Second * 5
 const transactionTimeOut = time.Second * 3
 const voidDelayDuration = time.Second * 5
 
-func (c Config) VerifyVehicle(plateNumber, entryLane string) (string, error) {
-	return "", c.verifyVehicle(plateNumber, entryLane)
-}
+// errNoResponse marks a request that never got a reply, so a charge may or
+// may not have gone through.
+var errNoResponse = errors.New("tng error: no response")
 
-func (c Config) verifyVehicle(plateNumber, entryLane string) error {
-	logger.LogData("info", "VerifyVehicle", map[string]interface{}{"plateNumber": plateNumber, "vendor": "tng"})
-
-	if plateNumber == "" {
-		return errors.New("tng error: empty plate number")
-	}
-
+// call signs a falcon request for function and POSTs it to path. It returns
+// the response code, the response body and the HTTP status.
+func (c Config) call(function, path string, body map[string]any, timeout time.Duration) (string, map[string]any, int, error) {
 	var extra map[string]string
 	_ = json.Unmarshal(c.Extra.RawMessage, &extra)
+	signer, err := NewSigner(extra["sshKey"])
+	if err != nil {
+		return "", nil, 0, fmt.Errorf("tng error: %w", err)
+	}
 
-	extendInfo, err := json.Marshal(map[string]any{
-		"vehiclePlateNo": plateNumber,
-		"vehicleType":    "Motorcar",
-	})
-
-	logger.LogData("info", fmt.Sprintf("current time: %v", time.Now().Local().Format(time.RFC3339)), map[string]interface{}{})
-	reqBody := map[string]interface{}{
+	reqBody := map[string]any{
 		"header": map[string]any{
 			"requestId": uuid.New().String(),
 			"timestamp": time.Now().Local().Format(time.RFC3339),
 			"clientId":  c.ClientId,
-			"function":  "falcon.device.status",
+			"function":  function,
 			"version":   viper.GetString("app.version"),
 		},
-		"body": map[string]any{
-			"deviceInfo": map[string]any{
-				"deviceType": deviceTypeLPR,
-				"deviceNo":   plateNumber,
-			},
-			"entryTimestamp": time.Now().Local().Format(time.RFC3339),
-			"entrySPId":      c.SpID.String,
-			"entryPlazaId":   c.PlazaId,
-			"entryLaneId":    entryLane,
-			"extendInfo":     fmt.Sprintf("%v", string(extendInfo)),
-		},
+		"body": body,
+	}
+	original, err := json.Marshal(reqBody)
+	if err != nil {
+		return "", nil, 0, fmt.Errorf("tng error: %w", err)
+	}
+	signature, err := signer.Sign(string(original))
+	if err != nil {
+		return "", nil, 0, fmt.Errorf("tng error: %w", err)
+	}
+	jsonData, err := json.Marshal(map[string]any{"request": reqBody, "signature": signature})
+	if err != nil {
+		return "", nil, 0, fmt.Errorf("tng error: %w", err)
 	}
 
-	originalRequestData, err := json.Marshal(reqBody)
-	signer, err := NewSigner(extra["sshKey"])
-	if err != nil {
-		return errors.New(fmt.Sprintf("Error creating signer: %v\n", err))
-	}
-	dataToSign := string(originalRequestData)
-	signature, err := signer.Sign(dataToSign)
-	if err != nil {
-		fmt.Printf("Error signing data: %v\n", err)
-		return errors.New(fmt.Sprintf("Error signing data: %v\n", err))
-	}
-
-	if signature == "" {
-		return errors.New("tng error: empty signature")
-	}
-
-	// Create the final request with both request and signature
-	finalRequest := map[string]interface{}{
-		"request":   reqBody,
-		"signature": signature,
-	}
-	jsonData, err := json.Marshal(finalRequest)
-	if err != nil {
-		logger.LogData("error", fmt.Sprintf("Error marshaling data to JSON: %v", err), map[string]interface{}{"plateNumber": plateNumber, "vendor": "tng"})
-		return errors.New(fmt.Sprintf("tng error: %v", err))
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeOut)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, "POST", fmt.Sprintf("%v/falcon/device/status", c.Url.String), bytes.NewBuffer(jsonData))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.Url.String+path, bytes.NewReader(jsonData))
 	if err != nil {
-		logger.LogData("error", fmt.Sprintf("Error creating request: %v", err), map[string]interface{}{"plateNumber": plateNumber, "vendor": "tng"})
-		return errors.New(fmt.Sprintf("tng error: %v", err))
+		return "", nil, 0, fmt.Errorf("tng error: %w", err)
 	}
-
 	resp, err := utils.GlobalInsecureHttpClient.Do(req)
 	if err != nil {
-		return errors.New(fmt.Sprintf("tng error: %v", err))
+		return "", nil, 0, fmt.Errorf("%w: %v", errNoResponse, err)
 	}
 	defer resp.Body.Close()
+
 	var data map[string]any
-	err = json.NewDecoder(resp.Body).Decode(&data)
+	if err := json.NewDecoder(resp.Body).Decode(&data); err != nil {
+		return "", nil, resp.StatusCode, fmt.Errorf("tng error: %w", err)
+	}
+	code, respBody, err := responseCode(data)
+	return code, respBody, resp.StatusCode, err
+}
+
+func extendInfo(plateNumber string) string {
+	b, _ := json.Marshal(map[string]any{
+		"vehiclePlateNo": plateNumber,
+		"vehicleType":    "Motorcar",
+	})
+	return string(b)
+}
+
+func (c Config) VerifyVehicle(plateNumber, entryLane string) (string, error) {
+	logger.LogData("info", "VerifyVehicle", map[string]interface{}{"plateNumber": plateNumber, "vendor": "tng"})
+	if plateNumber == "" {
+		return "", errors.New("tng error: empty plate number")
+	}
+	code, body, status, err := c.call("falcon.device.status", "/falcon/device/status", map[string]any{
+		"deviceInfo": map[string]any{
+			"deviceType": deviceTypeLPR,
+			"deviceNo":   plateNumber,
+		},
+		"entryTimestamp": time.Now().Local().Format(time.RFC3339),
+		"entrySPId":      c.SpID.String,
+		"entryPlazaId":   c.PlazaId,
+		"entryLaneId":    entryLane,
+		"extendInfo":     extendInfo(plateNumber),
+	}, timeOut)
 	if err != nil {
-		return errors.New(fmt.Sprintf("tng error: %v", err))
+		return "", err
 	}
-	code, responseBody, err := responseCode(data)
-	if err != nil {
-		return err
+	if code != statusCodeSuccess {
+		return "", fmt.Errorf("tng error: fail to verify vehicle %v", body)
 	}
-	if code != "000" {
-		return errors.New(fmt.Sprintf("tng error: fail to verify vehicle %v", responseBody))
+	if status != http.StatusOK {
+		return "", errors.New("tng error: invalid response status")
 	}
-	if resp.StatusCode != http.StatusOK {
-		return errors.New("tng error: invalid response status")
-	}
-	return nil
+	return "", nil
 }
 
 type TransactionArg struct {
@@ -138,8 +133,7 @@ type TransactionArg struct {
 
 func (c Config) VoidTransaction(plateNumber, transactionId, reason string) error {
 	logger.LogData("info", "VoidTransaction", map[string]interface{}{"plateNumber": plateNumber, "vendor": "tng"})
-
-	body := map[string]any{
+	code, body, status, err := c.call("falcon.parking.cancel.transaction.order", "/falcon/parking/cancel/transaction-order", map[string]any{
 		"deviceInfo": map[string]any{
 			"deviceType": deviceTypeLPR,
 			"deviceNo":   plateNumber,
@@ -147,69 +141,15 @@ func (c Config) VoidTransaction(plateNumber, transactionId, reason string) error
 		"serialNum":         transactionId,
 		"cancelRequestTime": time.Now().Local().Format(time.RFC3339),
 		"extendInfo":        nil,
+	}, timeOut)
+	if status != 0 && status != http.StatusOK {
+		return errors.New("tng error: invalid response status")
 	}
-
-	var extra map[string]string
-	_ = json.Unmarshal(c.Extra.RawMessage, &extra)
-
-	reqBody := map[string]interface{}{
-		"header": map[string]any{
-			"requestId": uuid.New().String(),
-			"timestamp": time.Now().Local().Format(time.RFC3339),
-			"clientId":  c.ClientId,
-			"function":  "falcon.parking.cancel.transaction.order",
-			"version":   viper.GetString("app.version"),
-		},
-		"body": body,
-	}
-
-	originalDataBytes, err := json.Marshal(reqBody)
-	signer, _ := NewSigner(extra["sshKey"])
-	signature, err := signer.Sign(string(originalDataBytes))
-	if signature == "" {
-		return errors.New("tng error: empty signature")
-	}
-
-	// Create the final request with both request and signature
-	finalRequest := map[string]interface{}{
-		"request":   reqBody,
-		"signature": signature,
-	}
-
-	jsonData, err := json.Marshal(finalRequest)
-	if err != nil {
-		logger.LogData("error", fmt.Sprintf("Error marshaling data to JSON: %v", err), map[string]interface{}{"plateNumber": plateNumber, "vendor": "tng"})
-		return errors.New(fmt.Sprintf("tng error: %v", err))
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), timeOut)
-	defer cancel()
-
-	req, err := http.NewRequestWithContext(ctx, "POST", fmt.Sprintf("%v/falcon/parking/cancel/transaction-order", c.Url.String), bytes.NewBuffer(jsonData))
-	if err != nil {
-		logger.LogData("error", fmt.Sprintf("Error creating request: %v", err), map[string]interface{}{"plateNumber": plateNumber, "vendor": "tng"})
-		return errors.New(fmt.Sprintf("tng error: %v", err))
-	}
-
-	resp, err := utils.GlobalInsecureHttpClient.Do(req)
-	if err != nil {
-		return errors.New(fmt.Sprintf("tng error: %v", err))
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return errors.New(fmt.Sprintf("tng error: %v", "invalid response status"))
-	}
-	var data map[string]any
-	err = json.NewDecoder(resp.Body).Decode(&data)
-	if err != nil {
-		return errors.New(fmt.Sprintf("tng error: %v", err))
-	}
-	statusCode, responseBody, err := responseCode(data)
 	if err != nil {
 		return err
 	}
-	if statusCode != statusCodeSuccess && statusCode != statusCodeDuplicateTransaction {
-		return errors.New(fmt.Sprintf("fail to perform transaction %v", responseBody))
+	if code != statusCodeSuccess && code != statusCodeDuplicateTransaction {
+		return fmt.Errorf("tng error: fail to void transaction %v", body)
 	}
 	return nil
 }
@@ -219,16 +159,7 @@ func (c Config) PerformTransaction(vendorReferenceId, locationId, plateNumber, e
 		return nil, nil, nil, errors.New("tng error: empty plate number")
 	}
 
-	var extra map[string]string
-	_ = json.Unmarshal(c.Extra.RawMessage, &extra)
-
-	extendInfo, err := json.Marshal(map[string]any{
-		"vehiclePlateNo": plateNumber,
-		"vehicleType":    "Motorcar",
-	})
-
 	tax := c.calculateTax(amount)
-
 	taxData := map[string]any{
 		"surcharge":       tax.surcharge,
 		"surchargeAmt":    tax.surchargeAmt,
@@ -256,75 +187,31 @@ func (c Config) PerformTransaction(vendorReferenceId, locationId, plateNumber, e
 		"exitLaneId":      exitLane,
 		"vehicleClass":    vehicleClassPrivate,
 		"tranAmt":         amount,
-		"extendInfo":      fmt.Sprintf("%v", string(extendInfo)),
+		"extendInfo":      extendInfo(plateNumber),
 	}
-
 	maps.Copy(body, taxData)
-	reqBody := map[string]interface{}{
-		"header": map[string]any{
-			"requestId": uuid.New().String(),
-			"timestamp": time.Now().Local().Format(time.RFC3339),
-			"clientId":  c.ClientId,
-			"function":  "falcon.parking.transaction",
-			"version":   viper.GetString("app.version"),
-		},
-		"body": body,
-	}
 
-	originalDataBytes, err := json.Marshal(reqBody)
-	signer, _ := NewSigner(extra["sshKey"])
-	signature, err := signer.Sign(string(originalDataBytes))
-	if signature == "" {
-		return nil, nil, nil, errors.New("tng error: empty signature")
-	}
-
-	// Create the final request with both request and signature
-	finalRequest := map[string]interface{}{
-		"request":   reqBody,
-		"signature": signature,
-	}
-
-	jsonData, err := json.Marshal(finalRequest)
-	if err != nil {
-		logger.LogData("error", fmt.Sprintf("Error marshaling data to JSON: %v", err), map[string]interface{}{"plateNumber": plateNumber, "vendor": "tng"})
-		return body, taxData, nil, errors.New(fmt.Sprintf("tng error: %v", err))
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), transactionTimeOut)
-	defer cancel()
-
-	req, err := http.NewRequestWithContext(ctx, "POST", fmt.Sprintf("%v/falcon/parking/transaction", c.Url.String), bytes.NewBuffer(jsonData))
-	if err != nil {
-		logger.LogData("error", fmt.Sprintf("Error creating request: %v", err), map[string]interface{}{"plateNumber": plateNumber, "vendor": "tng"})
-		return body, taxData, nil, errors.New(fmt.Sprintf("tng error: %v", err))
-	}
-
-	resp, err := utils.GlobalInsecureHttpClient.Do(req)
-	if err != nil {
+	code, _, _, err := c.call("falcon.parking.transaction", "/falcon/parking/transaction", body, transactionTimeOut)
+	if errors.Is(err, errNoResponse) {
+		// The charge may have landed without a reply, so void it.
 		time.Sleep(voidDelayDuration)
 		if err := c.VoidTransaction(plateNumber, serialNum, ""); err != nil {
-			return body, taxData, nil, errors.New(fmt.Sprintf("fail to void transaction %v", err))
+			return body, taxData, nil, fmt.Errorf("fail to void transaction %v", err)
 		}
-		return body, taxData, nil, errors.New(fmt.Sprintf("tng error: %v", err))
+		return body, taxData, nil, err
 	}
-	defer resp.Body.Close()
-	var data map[string]any
-	err = json.NewDecoder(resp.Body).Decode(&data)
-	if err != nil {
-		return body, taxData, nil, errors.New(fmt.Sprintf("tng error: %v", err))
-	}
-	statusCode, _, err := responseCode(data)
 	if err != nil {
 		return body, taxData, nil, err
 	}
-	if statusCode != statusCodeSuccess && statusCode != statusCodeDuplicateTransaction {
-		return body, taxData, nil, errors.New(fmt.Sprintf("response code is not %v or %v", statusCodeSuccess, statusCodeDuplicateTransaction))
-	}
-	if statusCode == statusCodeDuplicateTransaction {
+	switch code {
+	case statusCodeSuccess:
+		return body, taxData, nil, nil
+	case statusCodeDuplicateTransaction:
 		status := "duplicate"
 		return body, taxData, &status, nil
+	default:
+		return body, taxData, nil, fmt.Errorf("response code is not %v or %v", statusCodeSuccess, statusCodeDuplicateTransaction)
 	}
-	return body, taxData, nil, nil
 }
 
 type TaxCalculation struct {
