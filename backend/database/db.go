@@ -63,9 +63,6 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.deleteUserStmt, err = db.PrepareContext(ctx, deleteUser); err != nil {
 		return nil, fmt.Errorf("error preparing query DeleteUser: %w", err)
 	}
-	if q.facilityHasSiteStmt, err = db.PrepareContext(ctx, facilityHasSite); err != nil {
-		return nil, fmt.Errorf("error preparing query FacilityHasSite: %w", err)
-	}
 	if q.getAllSnbConfigStmt, err = db.PrepareContext(ctx, getAllSnbConfig); err != nil {
 		return nil, fmt.Errorf("error preparing query GetAllSnbConfig: %w", err)
 	}
@@ -114,9 +111,6 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.getOATransactionsCountStmt, err = db.PrepareContext(ctx, getOATransactionsCount); err != nil {
 		return nil, fmt.Errorf("error preparing query GetOATransactionsCount: %w", err)
 	}
-	if q.getSiteByConfigAndFacilityStmt, err = db.PrepareContext(ctx, getSiteByConfigAndFacility); err != nil {
-		return nil, fmt.Errorf("error preparing query GetSiteByConfigAndFacility: %w", err)
-	}
 	if q.getSitesByConfigStmt, err = db.PrepareContext(ctx, getSitesByConfig); err != nil {
 		return nil, fmt.Errorf("error preparing query GetSitesByConfig: %w", err)
 	}
@@ -134,6 +128,12 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	}
 	if q.getUsersStmt, err = db.PrepareContext(ctx, getUsers); err != nil {
 		return nil, fmt.Errorf("error preparing query GetUsers: %w", err)
+	}
+	if q.getVendorByConfigAndFacilityStmt, err = db.PrepareContext(ctx, getVendorByConfigAndFacility); err != nil {
+		return nil, fmt.Errorf("error preparing query GetVendorByConfigAndFacility: %w", err)
+	}
+	if q.getVendorsByFacilityStmt, err = db.PrepareContext(ctx, getVendorsByFacility); err != nil {
+		return nil, fmt.Errorf("error preparing query GetVendorsByFacility: %w", err)
 	}
 	if q.updateIntegratorConfigStmt, err = db.PrepareContext(ctx, updateIntegratorConfig); err != nil {
 		return nil, fmt.Errorf("error preparing query UpdateIntegratorConfig: %w", err)
@@ -212,11 +212,6 @@ func (q *Queries) Close() error {
 	if q.deleteUserStmt != nil {
 		if cerr := q.deleteUserStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing deleteUserStmt: %w", cerr)
-		}
-	}
-	if q.facilityHasSiteStmt != nil {
-		if cerr := q.facilityHasSiteStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing facilityHasSiteStmt: %w", cerr)
 		}
 	}
 	if q.getAllSnbConfigStmt != nil {
@@ -299,11 +294,6 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing getOATransactionsCountStmt: %w", cerr)
 		}
 	}
-	if q.getSiteByConfigAndFacilityStmt != nil {
-		if cerr := q.getSiteByConfigAndFacilityStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing getSiteByConfigAndFacilityStmt: %w", cerr)
-		}
-	}
 	if q.getSitesByConfigStmt != nil {
 		if cerr := q.getSitesByConfigStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing getSitesByConfigStmt: %w", cerr)
@@ -332,6 +322,16 @@ func (q *Queries) Close() error {
 	if q.getUsersStmt != nil {
 		if cerr := q.getUsersStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing getUsersStmt: %w", cerr)
+		}
+	}
+	if q.getVendorByConfigAndFacilityStmt != nil {
+		if cerr := q.getVendorByConfigAndFacilityStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing getVendorByConfigAndFacilityStmt: %w", cerr)
+		}
+	}
+	if q.getVendorsByFacilityStmt != nil {
+		if cerr := q.getVendorsByFacilityStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing getVendorsByFacilityStmt: %w", cerr)
 		}
 	}
 	if q.updateIntegratorConfigStmt != nil {
@@ -401,7 +401,6 @@ type Queries struct {
 	deleteSitesByConfigStmt               *sql.Stmt
 	deleteSnbConfigStmt                   *sql.Stmt
 	deleteUserStmt                        *sql.Stmt
-	facilityHasSiteStmt                   *sql.Stmt
 	getAllSnbConfigStmt                   *sql.Stmt
 	getIntegratorConfigStmt               *sql.Stmt
 	getIntegratorConfigByClientStmt       *sql.Stmt
@@ -418,13 +417,14 @@ type Queries struct {
 	getOATransactionVendorReferenceIdStmt *sql.Stmt
 	getOATransactionsStmt                 *sql.Stmt
 	getOATransactionsCountStmt            *sql.Stmt
-	getSiteByConfigAndFacilityStmt        *sql.Stmt
 	getSitesByConfigStmt                  *sql.Stmt
 	getSnbConfigStmt                      *sql.Stmt
 	getSnbConfigByFacilityAndDeviceStmt   *sql.Stmt
 	getTotalTransactionAmountStmt         *sql.Stmt
 	getUserStmt                           *sql.Stmt
 	getUsersStmt                          *sql.Stmt
+	getVendorByConfigAndFacilityStmt      *sql.Stmt
+	getVendorsByFacilityStmt              *sql.Stmt
 	updateIntegratorConfigStmt            *sql.Stmt
 	updateOATransactionStmt               *sql.Stmt
 	updateSnbConfigStmt                   *sql.Stmt
@@ -447,7 +447,6 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		deleteSitesByConfigStmt:               q.deleteSitesByConfigStmt,
 		deleteSnbConfigStmt:                   q.deleteSnbConfigStmt,
 		deleteUserStmt:                        q.deleteUserStmt,
-		facilityHasSiteStmt:                   q.facilityHasSiteStmt,
 		getAllSnbConfigStmt:                   q.getAllSnbConfigStmt,
 		getIntegratorConfigStmt:               q.getIntegratorConfigStmt,
 		getIntegratorConfigByClientStmt:       q.getIntegratorConfigByClientStmt,
@@ -464,13 +463,14 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		getOATransactionVendorReferenceIdStmt: q.getOATransactionVendorReferenceIdStmt,
 		getOATransactionsStmt:                 q.getOATransactionsStmt,
 		getOATransactionsCountStmt:            q.getOATransactionsCountStmt,
-		getSiteByConfigAndFacilityStmt:        q.getSiteByConfigAndFacilityStmt,
 		getSitesByConfigStmt:                  q.getSitesByConfigStmt,
 		getSnbConfigStmt:                      q.getSnbConfigStmt,
 		getSnbConfigByFacilityAndDeviceStmt:   q.getSnbConfigByFacilityAndDeviceStmt,
 		getTotalTransactionAmountStmt:         q.getTotalTransactionAmountStmt,
 		getUserStmt:                           q.getUserStmt,
 		getUsersStmt:                          q.getUsersStmt,
+		getVendorByConfigAndFacilityStmt:      q.getVendorByConfigAndFacilityStmt,
+		getVendorsByFacilityStmt:              q.getVendorsByFacilityStmt,
 		updateIntegratorConfigStmt:            q.updateIntegratorConfigStmt,
 		updateOATransactionStmt:               q.updateOATransactionStmt,
 		updateSnbConfigStmt:                   q.updateSnbConfigStmt,

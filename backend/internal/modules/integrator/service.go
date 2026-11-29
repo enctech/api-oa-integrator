@@ -27,53 +27,48 @@ type Process interface {
 	CancelEntry(vendorReferenceId string) error
 }
 
-func getConfigFromIntegratorBasedOnIntegrator(client, locationId string) (Process, database.IntegratorConfig, error) {
-	cfg, err := database.New(database.D()).GetIntegratorConfigByName(context.Background(), sql.NullString{String: client, Valid: true})
-	if err != nil {
-		return nil, database.IntegratorConfig{}, err
-	}
-	// The facility decides which of the config's sites applies, and the site
-	// carries the clientId the vendor issued and the location it maps to.
-	// Facilities are unique per config, so at most one site can match.
-	site, err := database.New(database.D()).GetSiteByConfigAndFacility(context.Background(), database.GetSiteByConfigAndFacilityParams{
-		IntegratorConfigID: cfg.ID,
-		Facility:           locationId,
-	})
-	if err != nil {
-		return nil, database.IntegratorConfig{}, fmt.Errorf("no site for locationId %v: %w", locationId, err)
-	}
+// Vendor is a config with the site that owns the facility being served,
+// loaded once per job by the oa module (GetVendorsByFacility or
+// GetVendorByConfigAndFacility rows convert to it directly).
+type Vendor struct {
+	IntegratorConfig database.IntegratorConfig
+	IntegratorSite   database.IntegratorSite
+}
 
+// process builds the vendor client. The site carries the clientId the vendor
+// issued and the location the facility maps to.
+func (v Vendor) process() (Process, error) {
+	cfg, site := v.IntegratorConfig, v.IntegratorSite
 	switch cfg.IntegratorName.String {
 	case "tng":
-		return tng.Config{IntegratorConfig: cfg, PlazaId: site.VendorLocationID.String, ClientId: site.ClientID.String}, cfg, nil
+		return tng.Config{IntegratorConfig: cfg, PlazaId: site.VendorLocationID.String, ClientId: site.ClientID.String}, nil
 	case "setel":
-		return setel.Config{IntegratorConfig: cfg, LocationId: site.VendorLocationID.String, ApiKey: site.ApiKey.String, ApiSecret: site.ApiSecret.String}, cfg, nil
+		return setel.Config{IntegratorConfig: cfg, LocationId: site.VendorLocationID.String, ApiKey: site.ApiKey.String, ApiSecret: site.ApiSecret.String}, nil
 	default:
-		return nil, database.IntegratorConfig{}, errors.New(fmt.Sprintf("integrator %v not found", cfg.IntegratorName.String))
+		return nil, fmt.Errorf("integrator %v not found", cfg.IntegratorName.String)
 	}
 }
 
-func VerifyVehicle(client, locationId, plateNumber, lane string) (string, error) {
+func VerifyVehicle(v Vendor, plateNumber, lane string) (string, error) {
 	if plateNumber == "" {
 		return "", errors.New("empty plate number")
 	}
-	integratorConfig, _, err := getConfigFromIntegratorBasedOnIntegrator(client, locationId)
+	p, err := v.process()
 	if err != nil {
 		return "", err
 	}
-	return integratorConfig.VerifyVehicle(plateNumber, lane)
+	return p.VerifyVehicle(plateNumber, lane)
 }
 
-func CancelEntry(vendorReferenceId, client, locationId string) {
-	integratorConfig, _, _ := getConfigFromIntegratorBasedOnIntegrator(client, locationId)
-	if integratorConfig != nil {
-		_ = integratorConfig.CancelEntry(vendorReferenceId)
+func CancelEntry(v Vendor, vendorReferenceId string) {
+	if p, err := v.process(); err == nil {
+		_ = p.CancelEntry(vendorReferenceId)
 	}
 }
 
 type TransactionArg struct {
 	BusinessTransactionId string
-	Client                string
+	Vendor                Vendor
 	Facility              string
 	LPN                   string
 	EntryLane             string
@@ -87,7 +82,7 @@ func PerformTransaction(arg TransactionArg) error {
 	if arg.LPN == "" {
 		return errors.New("empty plate number")
 	}
-	integratorProcess, integratorConfig, err := getConfigFromIntegratorBasedOnIntegrator(arg.Client, arg.Facility)
+	integratorProcess, err := arg.Vendor.process()
 	if err != nil {
 		return err
 	}
@@ -111,7 +106,7 @@ func PerformTransaction(arg TransactionArg) error {
 		BusinessTransactionID: uuid.MustParse(arg.BusinessTransactionId),
 		Extra:                 pqtype.NullRawMessage{Valid: err == nil, RawMessage: jsonStr},
 		TaxData:               pqtype.NullRawMessage{Valid: err == nil, RawMessage: taxJsonStr},
-		ID:                    integratorConfig.ID,
+		ID:                    arg.Vendor.IntegratorConfig.ID,
 		Error:                 sql.NullString{String: errorMessage, Valid: txnErr != nil},
 		Amount:                sql.NullString{String: fmt.Sprintf("%v", arg.Amount), Valid: true},
 		Status:                sql.NullString{String: status, Valid: true},

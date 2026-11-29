@@ -85,50 +85,6 @@ func (q *Queries) DeleteSitesByConfig(ctx context.Context, integratorConfigID uu
 	return err
 }
 
-const facilityHasSite = `-- name: FacilityHasSite :one
-select exists (select 1 from integrator_site_facility where facility = $1)
-`
-
-func (q *Queries) FacilityHasSite(ctx context.Context, facility string) (bool, error) {
-	row := q.queryRow(ctx, q.facilityHasSiteStmt, facilityHasSite, facility)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
-const getSiteByConfigAndFacility = `-- name: GetSiteByConfigAndFacility :one
-select s.id, s.integrator_config_id, s.provider_id, s.client_id, s.vendor_location_id, s.api_key, s.api_secret, s.leave_loop_timeout_sec, s.created_at, s.updated_at
-from integrator_site s
-         join integrator_site_facility f on f.site_id = s.id
-where s.integrator_config_id = $1
-  and f.facility = $2
-`
-
-type GetSiteByConfigAndFacilityParams struct {
-	IntegratorConfigID uuid.UUID
-	Facility           string
-}
-
-// Which site of this config owns the facility. Unique per config, so at most
-// one row can match.
-func (q *Queries) GetSiteByConfigAndFacility(ctx context.Context, arg GetSiteByConfigAndFacilityParams) (IntegratorSite, error) {
-	row := q.queryRow(ctx, q.getSiteByConfigAndFacilityStmt, getSiteByConfigAndFacility, arg.IntegratorConfigID, arg.Facility)
-	var i IntegratorSite
-	err := row.Scan(
-		&i.ID,
-		&i.IntegratorConfigID,
-		&i.ProviderID,
-		&i.ClientID,
-		&i.VendorLocationID,
-		&i.ApiKey,
-		&i.ApiSecret,
-		&i.LeaveLoopTimeoutSec,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
 const getSitesByConfig = `-- name: GetSitesByConfig :many
 select s.id, s.integrator_config_id, s.provider_id, s.client_id, s.vendor_location_id, s.api_key, s.api_secret, s.leave_loop_timeout_sec, s.created_at, s.updated_at,
        coalesce(
@@ -178,6 +134,130 @@ func (q *Queries) GetSitesByConfig(ctx context.Context, integratorConfigID uuid.
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			pq.Array(&i.Facilities),
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getVendorByConfigAndFacility = `-- name: GetVendorByConfigAndFacility :one
+select c.id, c.client_id, c.provider_id, c.name, c.display_name, c.integrator_name, c.sp_id, c.plaza_id_map, c.extra, c.url, c.tax_rate, c.surcharge, c.surchange_type, c.insecure_skip_verify, c.leave_loop_timeout_sec, c.created_at, c.updated_at, c.deleted_at, s.id, s.integrator_config_id, s.provider_id, s.client_id, s.vendor_location_id, s.api_key, s.api_secret, s.leave_loop_timeout_sec, s.created_at, s.updated_at
+from integrator_site_facility f
+         join integrator_site s on s.id = f.site_id
+         join integrator_config c on c.id = s.integrator_config_id
+where c.id = $1
+  and f.facility = $2
+  and c.deleted_at is null
+`
+
+type GetVendorByConfigAndFacilityParams struct {
+	ConfigID uuid.UUID
+	Facility string
+}
+
+type GetVendorByConfigAndFacilityRow struct {
+	IntegratorConfig IntegratorConfig
+	IntegratorSite   IntegratorSite
+}
+
+func (q *Queries) GetVendorByConfigAndFacility(ctx context.Context, arg GetVendorByConfigAndFacilityParams) (GetVendorByConfigAndFacilityRow, error) {
+	row := q.queryRow(ctx, q.getVendorByConfigAndFacilityStmt, getVendorByConfigAndFacility, arg.ConfigID, arg.Facility)
+	var i GetVendorByConfigAndFacilityRow
+	err := row.Scan(
+		&i.IntegratorConfig.ID,
+		&i.IntegratorConfig.ClientID,
+		&i.IntegratorConfig.ProviderID,
+		&i.IntegratorConfig.Name,
+		&i.IntegratorConfig.DisplayName,
+		&i.IntegratorConfig.IntegratorName,
+		&i.IntegratorConfig.SpID,
+		&i.IntegratorConfig.PlazaIDMap,
+		&i.IntegratorConfig.Extra,
+		&i.IntegratorConfig.Url,
+		&i.IntegratorConfig.TaxRate,
+		&i.IntegratorConfig.Surcharge,
+		&i.IntegratorConfig.SurchangeType,
+		&i.IntegratorConfig.InsecureSkipVerify,
+		&i.IntegratorConfig.LeaveLoopTimeoutSec,
+		&i.IntegratorConfig.CreatedAt,
+		&i.IntegratorConfig.UpdatedAt,
+		&i.IntegratorConfig.DeletedAt,
+		&i.IntegratorSite.ID,
+		&i.IntegratorSite.IntegratorConfigID,
+		&i.IntegratorSite.ProviderID,
+		&i.IntegratorSite.ClientID,
+		&i.IntegratorSite.VendorLocationID,
+		&i.IntegratorSite.ApiKey,
+		&i.IntegratorSite.ApiSecret,
+		&i.IntegratorSite.LeaveLoopTimeoutSec,
+		&i.IntegratorSite.CreatedAt,
+		&i.IntegratorSite.UpdatedAt,
+	)
+	return i, err
+}
+
+const getVendorsByFacility = `-- name: GetVendorsByFacility :many
+select c.id, c.client_id, c.provider_id, c.name, c.display_name, c.integrator_name, c.sp_id, c.plaza_id_map, c.extra, c.url, c.tax_rate, c.surcharge, c.surchange_type, c.insecure_skip_verify, c.leave_loop_timeout_sec, c.created_at, c.updated_at, c.deleted_at, s.id, s.integrator_config_id, s.provider_id, s.client_id, s.vendor_location_id, s.api_key, s.api_secret, s.leave_loop_timeout_sec, s.created_at, s.updated_at
+from integrator_site_facility f
+         join integrator_site s on s.id = f.site_id
+         join integrator_config c on c.id = s.integrator_config_id
+where f.facility = $1
+  and c.deleted_at is null
+`
+
+type GetVendorsByFacilityRow struct {
+	IntegratorConfig IntegratorConfig
+	IntegratorSite   IntegratorSite
+}
+
+// Every live config with a site owning the facility, joined to that site.
+// Facilities are unique per config, so each config appears at most once.
+func (q *Queries) GetVendorsByFacility(ctx context.Context, facility string) ([]GetVendorsByFacilityRow, error) {
+	rows, err := q.query(ctx, q.getVendorsByFacilityStmt, getVendorsByFacility, facility)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetVendorsByFacilityRow{}
+	for rows.Next() {
+		var i GetVendorsByFacilityRow
+		if err := rows.Scan(
+			&i.IntegratorConfig.ID,
+			&i.IntegratorConfig.ClientID,
+			&i.IntegratorConfig.ProviderID,
+			&i.IntegratorConfig.Name,
+			&i.IntegratorConfig.DisplayName,
+			&i.IntegratorConfig.IntegratorName,
+			&i.IntegratorConfig.SpID,
+			&i.IntegratorConfig.PlazaIDMap,
+			&i.IntegratorConfig.Extra,
+			&i.IntegratorConfig.Url,
+			&i.IntegratorConfig.TaxRate,
+			&i.IntegratorConfig.Surcharge,
+			&i.IntegratorConfig.SurchangeType,
+			&i.IntegratorConfig.InsecureSkipVerify,
+			&i.IntegratorConfig.LeaveLoopTimeoutSec,
+			&i.IntegratorConfig.CreatedAt,
+			&i.IntegratorConfig.UpdatedAt,
+			&i.IntegratorConfig.DeletedAt,
+			&i.IntegratorSite.ID,
+			&i.IntegratorSite.IntegratorConfigID,
+			&i.IntegratorSite.ProviderID,
+			&i.IntegratorSite.ClientID,
+			&i.IntegratorSite.VendorLocationID,
+			&i.IntegratorSite.ApiKey,
+			&i.IntegratorSite.ApiSecret,
+			&i.IntegratorSite.LeaveLoopTimeoutSec,
+			&i.IntegratorSite.CreatedAt,
+			&i.IntegratorSite.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}

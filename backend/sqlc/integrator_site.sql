@@ -1,12 +1,3 @@
--- name: GetSiteByConfigAndFacility :one
--- Which site of this config owns the facility. Unique per config, so at most
--- one row can match.
-select s.*
-from integrator_site s
-         join integrator_site_facility f on f.site_id = s.id
-where s.integrator_config_id = $1
-  and f.facility = $2;
-
 -- name: GetSitesByConfig :many
 select s.*,
        coalesce(
@@ -36,5 +27,21 @@ delete
 from integrator_site
 where integrator_config_id = $1;
 
--- name: FacilityHasSite :one
-select exists (select 1 from integrator_site_facility where facility = $1);
+-- name: GetVendorsByFacility :many
+-- Every live config with a site owning the facility, joined to that site.
+-- Facilities are unique per config, so each config appears at most once.
+select sqlc.embed(c), sqlc.embed(s)
+from integrator_site_facility f
+         join integrator_site s on s.id = f.site_id
+         join integrator_config c on c.id = s.integrator_config_id
+where f.facility = $1
+  and c.deleted_at is null;
+
+-- name: GetVendorByConfigAndFacility :one
+select sqlc.embed(c), sqlc.embed(s)
+from integrator_site_facility f
+         join integrator_site s on s.id = f.site_id
+         join integrator_config c on c.id = s.integrator_config_id
+where c.id = sqlc.arg(config_id)
+  and f.facility = sqlc.arg(facility)
+  and c.deleted_at is null;
