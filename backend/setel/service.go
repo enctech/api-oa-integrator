@@ -22,6 +22,7 @@ type Config struct {
 	LocationId string
 	ApiKey     string
 	ApiSecret  string
+	Journey    logger.Journey // tags this vendor's requests in the logs
 }
 
 const timeOut = time.Second * 5
@@ -29,7 +30,8 @@ const timeOut = time.Second * 5
 // Returns the session id Setel issues. It is saved as the vendor reference
 // id and identifies the session in every later call.
 func (c Config) VerifyVehicle(plateNumber, entryLane string) (string, error) {
-	logger.LogData("info", "VerifyVehicle", map[string]interface{}{"plateNumber": plateNumber, "vendor": "setel"})
+	// Logged on call, so the journey shows when verification started.
+	logger.LogData("info", "VerifyVehicle", c.Journey.Tag("verify_start", map[string]any{"plateNumber": plateNumber, "vendor": "setel"}))
 	if plateNumber == "" {
 		return "", errors.New("setel error: empty plate number")
 	}
@@ -95,7 +97,7 @@ func (c Config) do(method, path string, body map[string]any) (map[string]any, er
 		reqBody = bytes.NewBuffer(jsonData)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), timeOut)
+	ctx, cancel := context.WithTimeout(c.Journey.Ctx(), timeOut)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, method, c.Url.String+path, reqBody)
 	if err != nil {

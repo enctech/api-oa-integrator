@@ -1,6 +1,9 @@
 package oa
 
-import "encoding/xml"
+import (
+	"api-oa-integrator/logger"
+	"encoding/xml"
+)
 
 type VersionRequestWrapper struct {
 	Version struct {
@@ -61,6 +64,7 @@ type RequestMetadata struct {
 	device   string `param:"device"`
 	facility string `param:"facility"`
 	jobId    string `param:"jobId"`
+	journey  logger.Journey
 }
 
 type JobWrapper struct {

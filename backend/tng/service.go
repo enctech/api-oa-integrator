@@ -21,7 +21,8 @@ import (
 type Config struct {
 	database.IntegratorConfig
 	PlazaId  string
-	ClientId string // overrides c.ClientID.String when set from plaza mapping
+	ClientId string         // overrides c.ClientID.String when set from plaza mapping
+	Journey  logger.Journey // tags this vendor's requests in the logs
 }
 
 const statusCodeSuccess = "000"
@@ -67,7 +68,7 @@ func (c Config) call(function, path string, body map[string]any, timeout time.Du
 		return "", nil, 0, fmt.Errorf("tng error: %w", err)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithTimeout(c.Journey.Ctx(), timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.Url.String+path, bytes.NewReader(jsonData))
 	if err != nil {
@@ -96,7 +97,9 @@ func extendInfo(plateNumber string) string {
 }
 
 func (c Config) VerifyVehicle(plateNumber, entryLane string) (string, error) {
-	logger.LogData("info", "VerifyVehicle", map[string]interface{}{"plateNumber": plateNumber, "vendor": "tng"})
+	// Logged on call, so the journey shows when verification started,
+	// before any signing.
+	logger.LogData("info", "VerifyVehicle", c.Journey.Tag("verify_start", map[string]any{"plateNumber": plateNumber, "vendor": "tng"}))
 	if plateNumber == "" {
 		return "", errors.New("tng error: empty plate number")
 	}

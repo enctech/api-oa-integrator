@@ -48,14 +48,38 @@ func recordStep(prev database.OaTransaction, metadata *RequestMetadata, extra ma
 	return err
 }
 
+// received tags metadata with the visit t belongs to and logs that S&B sent
+// the job. The plate comes from the job, else from the visit.
+func (m *RequestMetadata) received(job *Job, t database.OaTransaction) {
+	m.journey.BTID = t.Businesstransactionid
+	m.journey.LPN = job.MediaDataList.Identifier.Name
+	if m.journey.LPN == "" {
+		m.journey.LPN = t.Lpn.String
+	}
+	m.journey.Step("info", "sb_job", map[string]any{
+		"jobType":    job.JobType,
+		"deviceType": job.TimeAndPlace.Device.DeviceType,
+		"device":     m.device,
+		"facility":   m.facility,
+		"jobId":      m.jobId,
+	})
+}
+
+// party is the journey with p as the other side, for a vendor's steps.
+func (m *RequestMetadata) party(p string) logger.Journey {
+	j := m.journey
+	j.Party = p
+	return j
+}
+
 // vendorFor loads the transaction's integrator with the site owning facility.
-func vendorFor(t database.OaTransaction, facility string) (integrator.Vendor, error) {
+func vendorFor(t database.OaTransaction, metadata *RequestMetadata) (integrator.Vendor, error) {
 	row, err := database.New(database.D()).GetVendorByConfigAndFacility(context.Background(), database.GetVendorByConfigAndFacilityParams{
 		ConfigID: t.IntegratorID.UUID,
-		Facility: facility,
+		Facility: metadata.facility,
 	})
 	if err != nil {
-		logger.LogData("error", fmt.Sprintf("no vendor site for btid=%s facility %v: %v", t.Businesstransactionid, facility, err), nil)
+		metadata.journey.Step("error", "no_vendor_site", map[string]any{"facility": metadata.facility, "error": err.Error()})
 	}
 	return integrator.Vendor(row), err
 }
@@ -64,20 +88,21 @@ func handleIdentificationEntry(c echo.Context, job *Job, metadata *RequestMetada
 	if job.JobType != "IDENTIFICATION" || job.TimeAndPlace.Device.DeviceType != "ENTRY" {
 		return
 	}
+	lpn := job.MediaDataList.Identifier.Name
+	lane := job.TimeAndPlace.Device.DeviceNumber
+	btid := uuid.New().String()
+	customerId := encryptLpn(lpn)
+	metadata.received(job, database.OaTransaction{Businesstransactionid: btid})
+
 	// Only configs with a site owning this facility can verify the vehicle. If
 	// there are none, answer S&B before opening a transaction or calling any
 	// vendor.
 	rows, err := database.New(database.D()).GetVendorsByFacility(context.Background(), metadata.facility)
 	if err != nil || len(rows) == 0 {
-		logger.LogData("info", fmt.Sprintf("facility %v not configured on any site, sending empty final message", metadata.facility), nil)
+		metadata.journey.Step("warn", "entry_no_site", map[string]any{"facility": metadata.facility})
 		go sendEmptyFinalMessage(metadata)
 		return
 	}
-
-	lpn := job.MediaDataList.Identifier.Name
-	lane := job.TimeAndPlace.Device.DeviceNumber
-	btid := uuid.New().String()
-	customerId := encryptLpn(lpn)
 
 	jsonStr, err := json.Marshal(map[string]any{
 		"steps": "identification_entry_start",
@@ -99,7 +124,7 @@ func handleIdentificationEntry(c echo.Context, job *Job, metadata *RequestMetada
 	})
 
 	if err != nil {
-		logger.LogData("error", fmt.Sprintf("Error create oa transaction %v", err), nil)
+		metadata.journey.Step("error", "entry_save_failed", map[string]any{"error": err.Error()})
 		go sendEmptyFinalMessage(metadata)
 		return
 	}
@@ -119,15 +144,13 @@ func handleIdentificationEntry(c echo.Context, job *Job, metadata *RequestMetada
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			sessionId, err := integrator.VerifyVehicle(vendors[i], lpn, lane)
+			j := metadata.party(vendors[i].IntegratorConfig.Name.String)
+			sessionId, err := integrator.VerifyVehicle(vendors[i], j, lpn, lane)
 			if err != nil {
-				logger.LogData("error", fmt.Sprintf("Error integrator.VerifyVehicle %v", err), map[string]interface{}{
-					"lpn":        lpn,
-					"vendorName": vendors[i].IntegratorConfig.Name.String,
-					"facility":   metadata.facility,
-				})
+				j.Step("error", "vendor_rejected", map[string]any{"error": err.Error()})
 				return
 			}
+			j.Step("info", "vendor_accepted", map[string]any{"sessionId": sessionId})
 			// Each goroutine writes only its own slot; wg.Wait orders the reads.
 			sessionIds[i] = sessionId
 			select {
@@ -142,17 +165,18 @@ func handleIdentificationEntry(c echo.Context, job *Job, metadata *RequestMetada
 
 	w, ok := <-winner
 	if !ok {
+		metadata.journey.Step("warn", "no_vendor_accepted", nil)
 		go sendEmptyFinalMessage(metadata)
 		return
 	}
 	vendor := vendors[w]
 	vendorName := vendor.IntegratorConfig.Name.String
 	sessionId := sessionIds[w]
-	fmt.Printf("Success from: %s\n", vendorName)
+	metadata.party(vendorName).Step("info", "vendor_won", map[string]any{"sessionId": sessionId})
 
 	for i := range vendors {
 		if i != w {
-			go integrator.CancelEntry(vendors[i], sessionIds[i])
+			go integrator.CancelEntry(vendors[i], metadata.journey, sessionIds[i], "lost to "+vendorName)
 		}
 	}
 
@@ -177,8 +201,8 @@ func handleIdentificationEntry(c echo.Context, job *Job, metadata *RequestMetada
 		if err != nil {
 			// Without the integrator and vendor reference saved, exit cannot
 			// charge, so reject the entry and void the vendor's session.
-			logger.LogData("error", fmt.Sprintf("Error update oa transaction %v", err), map[string]interface{}{"btid": btid, "vendorName": vendorName})
-			go integrator.CancelEntry(vendor, sessionId)
+			metadata.journey.Step("error", "entry_save_failed", map[string]any{"error": err.Error()})
+			go integrator.CancelEntry(vendor, metadata.journey, sessionId, "entry not saved")
 			go sendEmptyFinalMessage(metadata)
 			return
 		}
@@ -223,6 +247,7 @@ func entryCancelled(t database.OaTransaction) bool {
 // ponytail: in-memory wait, lost on restart; sweep identification_entry_done rows if that matters.
 func watchLeaveLoopEntry(btid string, vendor integrator.Vendor, sessionId string, metadata *RequestMetadata) {
 	timeout := leaveLoopTimeout(vendor)
+	metadata.journey.Step("info", "leave_loop_wait", map[string]any{"timeoutSec": timeout.Seconds()})
 	time.Sleep(timeout)
 
 	oaTxn, err := database.New(database.D()).GetLatestOATransaction(context.Background(), btid)
@@ -234,8 +259,8 @@ func watchLeaveLoopEntry(btid string, vendor integrator.Vendor, sessionId string
 		return
 	}
 
-	logger.LogData("warn", fmt.Sprintf("no entry leave loop within %v, cancelling %s session for btid=%s", timeout, vendor.IntegratorConfig.Name.String, btid), nil)
-	integrator.CancelEntry(vendor, sessionId)
+	metadata.party(vendor.IntegratorConfig.Name.String).Step("warn", stepEntryCancelled, map[string]any{"timeoutSec": timeout.Seconds()})
+	integrator.CancelEntry(vendor, metadata.journey, sessionId, fmt.Sprintf("no entry leave loop within %v", timeout))
 	_ = recordStep(oaTxn, metadata, map[string]any{"steps": stepEntryCancelled})
 }
 
@@ -262,13 +287,14 @@ func handleLeaveLoopEntry(job *Job, metadata *RequestMetadata) {
 
 	btid := job.BusinessTransaction.ID
 	oaTxn, _ := database.New(database.D()).GetLatestOATransaction(context.Background(), btid)
+	oaTxn.Businesstransactionid = btid
+	metadata.received(job, oaTxn)
 	if entryCancelled(oaTxn) {
-		logger.LogData("warn", fmt.Sprintf("leave loop after the entry was cancelled for btid=%s", btid), nil)
+		metadata.journey.Step("warn", "leave_loop_after_cancel", nil)
 		go sendEmptyFinalMessage(metadata)
 		return
 	}
 
-	oaTxn.Businesstransactionid = btid
 	_ = recordStep(oaTxn, metadata, map[string]any{"steps": "leave_loop_entry_done"})
 	go sendEmptyFinalMessage(metadata)
 }
@@ -284,12 +310,14 @@ func handleIdentificationExit(job *Job, metadata *RequestMetadata) {
 
 	btid := job.BusinessTransaction.ID
 	oaTxn, _ := database.New(database.D()).GetLatestOATransaction(context.Background(), btid)
+	oaTxn.Businesstransactionid = btid
+	metadata.received(job, oaTxn)
 	if entryCancelled(oaTxn) {
-		logger.LogData("warn", fmt.Sprintf("exit for an entry cancelled without leave loop, btid=%s", btid), nil)
+		metadata.journey.Step("warn", "exit_after_cancel", nil)
 		go sendEmptyFinalMessage(metadata)
 		return
 	}
-	vendor, err := vendorFor(oaTxn, metadata.facility)
+	vendor, err := vendorFor(oaTxn, metadata)
 	if err != nil {
 		go sendEmptyFinalMessage(metadata)
 		return
@@ -322,7 +350,10 @@ func handlePaymentExit(job *Job, metadata *RequestMetadata) {
 	lpn := job.MediaDataList.Identifier.Name
 
 	oaTxn, err := database.New(database.D()).GetLatestOATransaction(context.Background(), btid)
+	oaTxn.Businesstransactionid = btid
+	metadata.received(job, oaTxn)
 	if err != nil {
+		metadata.journey.Step("error", "visit_not_found", map[string]any{"error": err.Error()})
 		go sendEmptyFinalMessage(metadata)
 		return
 	}
@@ -330,12 +361,13 @@ func handlePaymentExit(job *Job, metadata *RequestMetadata) {
 
 	_ = recordStep(oaTxn, metadata, map[string]any{"steps": "payment_exit_start"})
 
-	vendor, err := vendorFor(oaTxn, metadata.facility)
+	vendor, err := vendorFor(oaTxn, metadata)
 	if err != nil {
 		go sendEmptyFinalMessage(metadata)
 		return
 	}
 	vendorName := vendor.IntegratorConfig.Name.String
+	j := metadata.party(vendorName)
 
 	customerInformation := &CustomerInformation{Customer: Customer{
 		CustomerId:    oaTxn.Customerid.String,
@@ -357,13 +389,13 @@ func handlePaymentExit(job *Job, metadata *RequestMetadata) {
 
 	amount, err := strconv.ParseFloat(job.PaymentData.OriginalAmount.Amount, 64)
 	if err != nil {
-		logger.LogData("error", fmt.Sprintf("failed to ParseFloat %v", err), nil)
+		j.Step("error", "payment_failed", map[string]any{"error": "invalid amount " + job.PaymentData.OriginalAmount.Amount})
 		go sendAmount("0")
 		return
 	}
 
 	if prevStep != "identification_exit_done" && prevStep != "leave_loop_entry_done" {
-		logger.LogData("error", "previous step is not either identification_exit_done or leave_loop_entry_done", nil)
+		j.Step("error", "payment_failed", map[string]any{"error": fmt.Sprintf("previous step is %v, not identification_exit_done or leave_loop_entry_done", prevStep)})
 		go sendAmount("0")
 		return
 	}
@@ -379,10 +411,12 @@ func handlePaymentExit(job *Job, metadata *RequestMetadata) {
 		Facility:              metadata.facility,
 	})
 	if err != nil {
+		j.Step("error", "payment_failed", map[string]any{"amount": amount / 100, "error": err.Error()})
 		go sendAmount("0")
 		_ = recordStep(oaTxn, metadata, map[string]any{"steps": "payment_exit_error", "error": err.Error()})
 		return
 	}
+	j.Step("info", "payment_done", map[string]any{"amount": amount / 100})
 
 	_ = recordStep(oaTxn, metadata, map[string]any{"steps": "payment_exit_done", "paymentAt": time.Now().UTC()})
 	go sendAmount(job.PaymentData.OriginalAmount.Amount)
@@ -400,6 +434,8 @@ func handleLeaveLoopExit(job *Job, metadata *RequestMetadata) {
 	btid := job.BusinessTransaction.ID
 	lpn := job.MediaDataList.Identifier.Name
 	oaTxn, _ := database.New(database.D()).GetLatestOATransaction(context.Background(), btid)
+	oaTxn.Businesstransactionid = btid
+	metadata.received(job, oaTxn)
 
 	var extra map[string]any
 	if err := json.Unmarshal(oaTxn.Extra.RawMessage, &extra); err != nil {
@@ -409,8 +445,8 @@ func handleLeaveLoopExit(job *Job, metadata *RequestMetadata) {
 
 	// The vendor is only needed when payment never completed.
 	if extra["steps"] != "payment_exit_done" {
-		logger.LogData("warn", fmt.Sprintf("handleLeaveLoopExit: steps is '%v' (not payment_exit_done), performing 0-amount transaction for btid=%s", extra["steps"], btid), nil)
-		if vendor, err := vendorFor(oaTxn, metadata.facility); err == nil {
+		metadata.journey.Step("warn", "zero_amount_charge", map[string]any{"previousStep": extra["steps"]})
+		if vendor, err := vendorFor(oaTxn, metadata); err == nil {
 			_ = integrator.PerformTransaction(integrator.TransactionArg{
 				LPN:                   lpn,
 				EntryLane:             oaTxn.EntryLane.String,
@@ -447,7 +483,7 @@ func sendFinalMessageCustomer(metadata *RequestMetadata, in FMCReq, vendor integ
 	})
 
 	if err != nil {
-		logger.LogData("error", fmt.Sprintf("sendFinalMessageCustomer: no snb_config for facility %v device %v: %v", metadata.facility, metadata.device, err), nil)
+		metadata.party("S&B").Step("error", "sb_not_configured", map[string]any{"facility": metadata.facility, "device": metadata.device, "error": err.Error()})
 		go sendEmptyFinalMessage(metadata)
 		return
 	}
@@ -483,7 +519,7 @@ func sendFinalMessageCustomer(metadata *RequestMetadata, in FMCReq, vendor integ
 		return
 	}
 
-	req, err := http.NewRequest("PUT", fmt.Sprintf("%v/AuthorizationServiceSB/%v/%v/%v/finalmessage", config.Endpoint.String, metadata.facility, metadata.device, metadata.jobId), bytes.NewBuffer(xmlData))
+	req, err := http.NewRequestWithContext(metadata.party("S&B").Ctx(), "PUT", fmt.Sprintf("%v/AuthorizationServiceSB/%v/%v/%v/finalmessage", config.Endpoint.String, metadata.facility, metadata.device, metadata.jobId), bytes.NewBuffer(xmlData))
 	if err != nil {
 		logger.LogData("error", fmt.Sprintf("sendFinalMessageCustomer: create request: %v", err), nil)
 		go sendEmptyFinalMessage(metadata)
@@ -510,7 +546,7 @@ func sendEmptyFinalMessage(metadata *RequestMetadata) {
 	})
 
 	if err != nil {
-		logger.LogData("error", fmt.Sprintf("sendEmptyFinalMessage: no snb_config for facility %v device %v: %v", metadata.facility, metadata.device, err), nil)
+		metadata.party("S&B").Step("error", "sb_not_configured", map[string]any{"facility": metadata.facility, "device": metadata.device, "error": err.Error()})
 		return
 	}
 
@@ -520,7 +556,7 @@ func sendEmptyFinalMessage(metadata *RequestMetadata) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second*10)
+	ctx, cancel := context.WithTimeout(metadata.party("S&B").Ctx(), time.Second*10)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, "PUT", fmt.Sprintf("%v/AuthorizationServiceSB/%v/%v/%v/finalmessage", config.Endpoint.String, metadata.facility, metadata.device, metadata.jobId), bytes.NewBuffer(xmlData))
 	if err != nil {

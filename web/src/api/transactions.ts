@@ -138,3 +138,26 @@ export const getIntegratorTransactions = async (
       (response) => response.data as typeof sampleIntegratorTransactionResponse,
     );
 };
+
+export interface JourneyLog {
+  id: string;
+  level: string;
+  message: string;
+  createdAt: string;
+  fields: {
+    step: string;
+    btid: string;
+    lpn: string;
+    party?: string;
+    [key: string]: any;
+  };
+}
+
+export const getJourney = async (query: {
+  lpn: string;
+  startAt?: Date;
+}) => {
+  return axios
+    .get(`/transactions/journey`, { params: { ...query } })
+    .then((response) => response.data as JourneyLog[]);
+};

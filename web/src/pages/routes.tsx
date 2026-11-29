@@ -26,6 +26,7 @@ import AlertDialog from "../components/dialog";
 import SettingsIcon from "@mui/icons-material/Settings";
 import DashboardIcon from "@mui/icons-material/Dashboard";
 import ReceiptLongIcon from "@mui/icons-material/ReceiptLong";
+import TimelineIcon from "@mui/icons-material/Timeline";
 import GroupIcon from "@mui/icons-material/Group";
 import LogoutIcon from "@mui/icons-material/Logout";
 import LoginIcon from "@mui/icons-material/Login";
@@ -39,6 +40,7 @@ import {
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import UsersPage from "./users/users.page";
 import LogsPage from "./logs.page";
+import JourneyPage from "./journey.page";
 import { AdminOnly } from "../components/auth-guard";
 import { useEffect } from "react";
 
@@ -206,6 +208,11 @@ function PersistentDrawerRight() {
                   link: "/logs",
                 },
                 {
+                  text: "Journey",
+                  icon: <TimelineIcon style={{ color: "white" }} />,
+                  link: "/journey",
+                },
+                {
                   icon: <GroupIcon style={{ color: "white" }} />,
                   text: "Users",
                   link: "/users",
@@ -235,6 +242,11 @@ function PersistentDrawerRight() {
                   text: "Logs",
                   icon: <ReceiptLongIcon style={{ color: "white" }} />,
                   link: "/logs",
+                },
+                {
+                  text: "Journey",
+                  icon: <TimelineIcon style={{ color: "white" }} />,
+                  link: "/journey",
                 },
               ]
           ).map(({ text, link, icon, groups }, index) => (
@@ -358,6 +370,14 @@ function AppRoutes() {
         element={
           <AdminGuard>
             <LogsPage />
+          </AdminGuard>
+        }
+      />
+      <Route
+        path="/journey"
+        element={
+          <AdminGuard>
+            <JourneyPage />
           </AdminGuard>
         }
       />

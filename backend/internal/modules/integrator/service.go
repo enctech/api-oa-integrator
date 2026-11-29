@@ -36,34 +36,49 @@ type Vendor struct {
 }
 
 // process builds the vendor client. The site carries the clientId the vendor
-// issued and the location the facility maps to.
-func (v Vendor) process() (Process, error) {
+// issued and the location the facility maps to. j tags its requests.
+func (v Vendor) process(j logger.Journey) (Process, error) {
 	cfg, site := v.IntegratorConfig, v.IntegratorSite
+	j.Party = cfg.Name.String
 	switch cfg.IntegratorName.String {
 	case "tng":
-		return tng.Config{IntegratorConfig: cfg, PlazaId: site.VendorLocationID.String, ClientId: site.ClientID.String}, nil
+		return tng.Config{IntegratorConfig: cfg, PlazaId: site.VendorLocationID.String, ClientId: site.ClientID.String, Journey: j}, nil
 	case "setel":
-		return setel.Config{IntegratorConfig: cfg, LocationId: site.VendorLocationID.String, ApiKey: site.ApiKey.String, ApiSecret: site.ApiSecret.String}, nil
+		return setel.Config{IntegratorConfig: cfg, LocationId: site.VendorLocationID.String, ApiKey: site.ApiKey.String, ApiSecret: site.ApiSecret.String, Journey: j}, nil
 	default:
 		return nil, fmt.Errorf("integrator %v not found", cfg.IntegratorName.String)
 	}
 }
 
-func VerifyVehicle(v Vendor, plateNumber, lane string) (string, error) {
+func VerifyVehicle(v Vendor, j logger.Journey, plateNumber, lane string) (string, error) {
 	if plateNumber == "" {
 		return "", errors.New("empty plate number")
 	}
-	p, err := v.process()
+	p, err := v.process(j)
 	if err != nil {
 		return "", err
 	}
 	return p.VerifyVehicle(plateNumber, lane)
 }
 
-func CancelEntry(v Vendor, vendorReferenceId string) {
-	if p, err := v.process(); err == nil {
-		_ = p.CancelEntry(vendorReferenceId)
+// CancelEntry voids the vendor's entry session. reason says why, for the
+// journey.
+func CancelEntry(v Vendor, j logger.Journey, vendorReferenceId, reason string) {
+	j.Party = v.IntegratorConfig.Name.String
+	fields := map[string]any{"reason": reason, "sessionId": vendorReferenceId}
+	p, err := v.process(j)
+	if err == nil {
+		err = p.CancelEntry(vendorReferenceId)
 	}
+	if vendorReferenceId == "" {
+		fields["result"] = "no session to cancel"
+	}
+	if err != nil {
+		fields["error"] = err.Error()
+		j.Step("error", "cancel_entry", fields)
+		return
+	}
+	j.Step("info", "cancel_entry", fields)
 }
 
 type TransactionArg struct {
@@ -82,7 +97,7 @@ func PerformTransaction(arg TransactionArg) error {
 	if arg.LPN == "" {
 		return errors.New("empty plate number")
 	}
-	integratorProcess, err := arg.Vendor.process()
+	integratorProcess, err := arg.Vendor.process(logger.Journey{BTID: arg.BusinessTransactionId, LPN: arg.LPN})
 	if err != nil {
 		return err
 	}

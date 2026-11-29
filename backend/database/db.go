@@ -84,6 +84,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.getIntegratorTransactionsCountStmt, err = db.PrepareContext(ctx, getIntegratorTransactionsCount); err != nil {
 		return nil, fmt.Errorf("error preparing query GetIntegratorTransactionsCount: %w", err)
 	}
+	if q.getJourneyLogsStmt, err = db.PrepareContext(ctx, getJourneyLogs); err != nil {
+		return nil, fmt.Errorf("error preparing query GetJourneyLogs: %w", err)
+	}
 	if q.getLatestOATransactionStmt, err = db.PrepareContext(ctx, getLatestOATransaction); err != nil {
 		return nil, fmt.Errorf("error preparing query GetLatestOATransaction: %w", err)
 	}
@@ -249,6 +252,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing getIntegratorTransactionsCountStmt: %w", cerr)
 		}
 	}
+	if q.getJourneyLogsStmt != nil {
+		if cerr := q.getJourneyLogsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing getJourneyLogsStmt: %w", cerr)
+		}
+	}
 	if q.getLatestOATransactionStmt != nil {
 		if cerr := q.getLatestOATransactionStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing getLatestOATransactionStmt: %w", cerr)
@@ -408,6 +416,7 @@ type Queries struct {
 	getIntegratorConfigsStmt              *sql.Stmt
 	getIntegratorTransactionsStmt         *sql.Stmt
 	getIntegratorTransactionsCountStmt    *sql.Stmt
+	getJourneyLogsStmt                    *sql.Stmt
 	getLatestOATransactionStmt            *sql.Stmt
 	getLatestOATransactionsStmt           *sql.Stmt
 	getLogsStmt                           *sql.Stmt
@@ -454,6 +463,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		getIntegratorConfigsStmt:              q.getIntegratorConfigsStmt,
 		getIntegratorTransactionsStmt:         q.getIntegratorTransactionsStmt,
 		getIntegratorTransactionsCountStmt:    q.getIntegratorTransactionsCountStmt,
+		getJourneyLogsStmt:                    q.getJourneyLogsStmt,
 		getLatestOATransactionStmt:            q.getLatestOATransactionStmt,
 		getLatestOATransactionsStmt:           q.getLatestOATransactionsStmt,
 		getLogsStmt:                           q.getLogsStmt,

@@ -54,6 +54,53 @@ func (q *Queries) CreateLog(ctx context.Context, arg CreateLogParams) (sql.Resul
 	)
 }
 
+const getJourneyLogs = `-- name: GetJourneyLogs :many
+select id, level, message, fields, created_at
+from logs
+where fields ->> 'lpn' = $1::text
+  and fields ->> 'step' is not null
+  and created_at >= $2
+  and created_at <= $3
+order by created_at desc
+limit 2000
+`
+
+type GetJourneyLogsParams struct {
+	Lpn    string
+	After  time.Time
+	Before time.Time
+}
+
+// A plate's journey steps (logger.Journey), newest first.
+func (q *Queries) GetJourneyLogs(ctx context.Context, arg GetJourneyLogsParams) ([]Log, error) {
+	rows, err := q.query(ctx, q.getJourneyLogsStmt, getJourneyLogs, arg.Lpn, arg.After, arg.Before)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Log{}
+	for rows.Next() {
+		var i Log
+		if err := rows.Scan(
+			&i.ID,
+			&i.Level,
+			&i.Message,
+			&i.Fields,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getLogs = `-- name: GetLogs :many
 select id, level, message, fields, created_at
 from logs

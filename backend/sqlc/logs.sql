@@ -18,3 +18,14 @@ where message like concat('%', sqlc.arg(message)::text, '%')
   and created_at <= sqlc.arg(before)
 order by created_at desc
 limit $1 offset $2;
+
+-- name: GetJourneyLogs :many
+-- A plate's journey steps (logger.Journey), newest first.
+select *
+from logs
+where fields ->> 'lpn' = sqlc.arg(lpn)::text
+  and fields ->> 'step' is not null
+  and created_at >= sqlc.arg(after)
+  and created_at <= sqlc.arg(before)
+order by created_at desc
+limit 2000;

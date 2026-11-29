@@ -9,6 +9,7 @@ import (
 	"math"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -19,6 +20,7 @@ func InitController(e *echo.Group) {
 	g := e.Group("transactions")
 	c := controller{}
 	g.GET("/logs", c.getLogs)
+	g.GET("/journey", c.getJourney)
 	g.GET("/oa", c.getOATransaction)
 	g.GET("/oa-latest", c.getLatestOATransaction)
 	g.GET("/integrator", c.getIntegratorTransactions)
@@ -125,6 +127,46 @@ func (con controller) getLogs(c echo.Context) error {
 	}
 
 	return c.JSON(http.StatusCreated, out)
+}
+
+// getJourney godoc
+//
+//	@Summary		journey steps for a plate
+//	@Description	Tagged log steps for each visit of lpn (S&B jobs, vendor calls, cancels, final messages), newest first, at most 2000. Group by fields.btid.
+//	@Param			lpn		query	string	true	"License plate"
+//	@Param			startAt	query	string	false	"After, default 7 days ago"	Format(dateTime)
+//	@Param			endAt	query	string	false	"Before, default now"		Format(dateTime)
+//	@Tags			transactions
+//	@Produce		application/json
+//	@Router			/transactions/journey [get]
+func (con controller) getJourney(c echo.Context) error {
+	lpn := strings.TrimSpace(c.QueryParam("lpn"))
+	if lpn == "" {
+		return c.JSON(http.StatusBadRequest, "lpn is required")
+	}
+	before, err := time.Parse(time.RFC3339, c.QueryParam("endAt"))
+	if err != nil {
+		before = time.Now()
+	}
+	after, err := time.Parse(time.RFC3339, c.QueryParam("startAt"))
+	if err != nil {
+		after = before.AddDate(0, 0, -7)
+	}
+	logs, err := database.New(database.D()).GetJourneyLogs(c.Request().Context(), database.GetJourneyLogsParams{
+		Lpn:    lpn,
+		After:  after.UTC(),
+		Before: before.UTC(),
+	})
+	if err != nil {
+		return c.JSON(http.StatusInternalServerError, err.Error())
+	}
+	out := make([]LogData, 0, len(logs))
+	for _, l := range logs {
+		var fields map[string]any
+		_ = json.Unmarshal(l.Fields.RawMessage, &fields)
+		out = append(out, LogData{ID: l.ID.String(), Level: l.Level.String, Message: l.Message.String, Fields: fields, CreatedAt: l.CreatedAt})
+	}
+	return c.JSON(http.StatusOK, out)
 }
 
 // getOATransaction godoc

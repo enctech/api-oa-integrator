@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"time"
 )
 
 type LoggingRoundTripper struct {
@@ -28,10 +29,17 @@ func (lrt *LoggingRoundTripper) RoundTrip(req *http.Request) (*http.Response, er
 	logger.LogData("info", fmt.Sprintf("HTTP Request %v", req.URL.String()), reqInfo)
 
 	// Perform the actual HTTP request
+	start := time.Now()
 	resp, err := lrt.Transport.RoundTrip(req)
 	resInfo := map[string]interface{}{
-		"method": req.Method,
-		"url":    req.URL.String(),
+		"method":     req.Method,
+		"url":        req.URL.String(),
+		"durationMs": time.Since(start).Milliseconds(),
+		"startedAt":  start.UTC().Format(time.RFC3339Nano),
+	}
+	// The response line carries the request too, so only it joins the journey.
+	if j, ok := logger.JourneyFrom(req.Context()); ok {
+		resInfo = j.Tag("http", resInfo)
 	}
 	if req.Body != nil {
 		resInfo["request-body"] = requestBody.String()
