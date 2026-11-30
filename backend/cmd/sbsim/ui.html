@@ -340,8 +340,9 @@ function showConditions(c) {
     field(v, "Down").checked = c[v + "Down"];
   }
 }
-// Vendor requests the backend made, as vendorsim received them. Only local
-// vendors show here: a real vendor URL in the integrator config bypasses vendorsim.
+// Vendor requests the backend made, as vendorsim received them. A real vendor
+// URL in the integrator config bypasses vendorsim; point it at the vendorsim
+// -setel-upstream proxy to see those requests here.
 const SIM_LOG = SIM.replace("/config", "/log");
 let vendorSeq = 0, vendorPending = [];
 function prettyJSON(x) { try { return JSON.stringify(JSON.parse(x), null, 2); } catch { return x; } }
@@ -361,6 +362,11 @@ async function vendorRowsBefore(at) {
 }
 // Skip requests made before the page opened.
 fetch(SIM_LOG).then((r) => r.json()).then((c) => { if (c.length) vendorSeq = c[c.length - 1].seq; }).catch(() => {});
+// Between flows, show calls the backend makes on its own, such as the cancel
+// after a missed entry leave loop.
+setInterval(() => {
+  if (!$("btn-entry").disabled) queue = queue.then(() => vendorRowsBefore(Infinity));
+}, 2000);
 
 function simState(cls, text) { const el = $("sim-state"); el.className = cls; el.textContent = text; }
 async function saveConditions() {

@@ -11,6 +11,12 @@
 // GET/POST /_sim/config on either port reads or changes the conditions below
 // while running; sbsim -ui edits them from its page. GET /_sim/log?after=N
 // lists the vendor requests received since entry N, which the page shows.
+//
+// With -setel-upstream, a third port (-setel-proxy-listen, :9093) forwards
+// every request to that real Setel API instead of answering itself. The Setel
+// delay and down conditions still apply and the requests appear in the log,
+// so a staging config can point at the proxy to be watched from the sbsim
+// page. Rejects and failed charges are not simulated there.
 package main
 
 import (
@@ -22,6 +28,8 @@ import (
 	"log"
 	"math/big"
 	"net/http"
+	"net/http/httputil"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -36,6 +44,9 @@ var (
 	tngReject   = flag.String("tng-reject", "", "comma separated plates TNG rejects on verify, * for all")
 	setelReject = flag.String("setel-reject", "", "comma separated plates Setel rejects on create session, * for all")
 	failCharge  = flag.Bool("fail-charge", false, "TNG transaction and Setel charge fail")
+
+	setelUpstream    = flag.String("setel-upstream", "", "real Setel API base URL to forward to, e.g. https://api-staging.setel.com/b2c/api")
+	setelProxyListen = flag.String("setel-proxy-listen", ":9093", "listen address of the -setel-upstream proxy")
 )
 
 var (
@@ -110,7 +121,38 @@ func main() {
 	}
 	serve("tng", *tngListen, record("tng", tngRoute))
 	serve("setel", *setelListen, record("setel", setelRoute))
+	if *setelUpstream != "" {
+		u, err := url.Parse(*setelUpstream)
+		if err != nil {
+			log.Fatal(err)
+		}
+		serve("setel proxy to "+u.String(), *setelProxyListen, record("setel", setelProxy(u)))
+	}
 	log.Fatal(<-errs)
+}
+
+// setelProxy forwards to the real Setel API at upstream, after the Setel delay
+// and down conditions.
+func setelProxy(upstream *url.URL) http.HandlerFunc {
+	p := &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
+		r.SetURL(upstream)
+		// Let the proxy's transport ask for gzip and unpack it, so the log
+		// holds plain bodies.
+		r.Out.Header.Del("Accept-Encoding")
+	}}
+	return func(w http.ResponseWriter, r *http.Request) {
+		if simRoute(w, r) {
+			return
+		}
+		c := current()
+		time.Sleep(time.Duration(c.SetelDelayMs) * time.Millisecond)
+		log.Printf("setel %s %s -> %s", r.Method, r.URL.Path, upstream.Host)
+		if c.SetelDown {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"message": "Service unavailable"})
+			return
+		}
+		p.ServeHTTP(w, r)
+	}
 }
 
 // Routes match by hand: the module targets go1.21, before ServeMux took
