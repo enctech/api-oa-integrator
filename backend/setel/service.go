@@ -64,7 +64,9 @@ func (c Config) PerformTransaction(sessionId, locationId, plateNumber, entryLane
 	if err != nil {
 		return data, nil, nil, err
 	}
-	chargeResp, err := c.do(http.MethodPut, fmt.Sprintf("/parking/sessions/%v/charge", sessionId), nil)
+	// Setel parses the body as JSON even when there is nothing to send, so an
+	// empty one is rejected with "proto: syntax error".
+	chargeResp, err := c.do(http.MethodPut, fmt.Sprintf("/parking/sessions/%v/charge", sessionId), map[string]any{})
 	data["charge"] = chargeResp
 	return data, nil, nil, err
 }
