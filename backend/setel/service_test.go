@@ -57,10 +57,10 @@ func TestRequests(t *testing.T) {
 	want := []string{
 		`POST /parking/sessions {"entryLane":"L1","locationCode":"LOC","plateNumber":"ABC123"}`,
 		`PUT /parking/sessions/b1/close {"exitLane":"X1","finalFees":1.5}`,
-		`PUT /parking/sessions/b1/charge `,
+		`PUT /parking/sessions/b1/charge {}`,
 		`PUT /parking/sessions/b2 {"remarks":"Session rejected"}`,
 		`PUT /parking/sessions/fail/close {"exitLane":"X1","finalFees":1}`,
-		`PUT /parking/sessions/fail/charge `,
+		`PUT /parking/sessions/fail/charge {}`,
 	}
 	if len(got) != len(want) {
 		t.Fatalf("got %d requests %v", len(got), got)
