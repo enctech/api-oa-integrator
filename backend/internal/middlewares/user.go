@@ -35,20 +35,21 @@ func AdminOnlyMiddleware() echo.MiddlewareFunc {
 		return func(c echo.Context) error {
 			tokenString := c.Request().Header.Get("Authorization")
 
-			token, err := jwt.Parse(strings.Replace(tokenString, "Bearer ", "", 1), func(token *jwt.Token) (interface{}, error) {
+			token, err := jwt.Parse(strings.TrimPrefix(tokenString, "Bearer "), func(token *jwt.Token) (interface{}, error) {
 				return []byte(viper.GetString("app.secret")), nil
-			})
+			}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}))
 
 			if err != nil || !token.Valid {
 				return c.JSON(http.StatusUnauthorized, "Unauthorized")
 			}
 
-			claims := token.Claims.(jwt.MapClaims)
-			if !slices.Contains(claims["permissions"].([]interface{}), "admin") {
+			claims, _ := token.Claims.(jwt.MapClaims)
+			permissions, _ := claims["permissions"].([]interface{})
+			if !slices.Contains(permissions, "admin") {
 				return c.JSON(http.StatusUnauthorized, "Unauthorized")
 			}
 			c.Set("username", claims["username"])
-			c.Set("permission", claims["permission"])
+			c.Set("permissions", permissions)
 
 			return next(c)
 		}

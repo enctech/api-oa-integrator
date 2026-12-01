@@ -36,7 +36,9 @@ func InitController(e *echo.Group) {
 //	@Router			/auth/login [post]
 func (con controller) login(c echo.Context) error {
 	req := new(LoginRequest)
-	err := c.Bind(req)
+	if err := c.Bind(req); err != nil {
+		return c.String(http.StatusBadRequest, "")
+	}
 	user, err := login(c.Request().Context(), *req)
 	if err != nil {
 		switch err.Error() {
@@ -104,11 +106,6 @@ func (con controller) register(c echo.Context) error {
 //	@Router			/auth/user/{id} [delete]
 func (con controller) deleteUser(c echo.Context) error {
 	id := c.Param("id")
-	req := new(CreateUserRequest)
-	err := c.Bind(req)
-	if err != nil {
-		return c.JSON(http.StatusBadRequest, nil)
-	}
 	uid, err := uuid.Parse(id)
 	if err != nil {
 		return c.String(http.StatusBadRequest, fmt.Sprintf("Invalid user id %v", id))
