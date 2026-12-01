@@ -47,7 +47,9 @@ func InitController(e *echo.Group) {
 //	@Router			/config/snb-config [post]
 func (con controller) createSnbConfig(c echo.Context) error {
 	req := new(SnbConfig)
-	err := c.Bind(req)
+	if err := c.Bind(req); err != nil {
+		return c.String(http.StatusBadRequest, err.Error())
+	}
 	user, err := createSnbConfig(c.Request().Context(), *req)
 	if err != nil {
 		return c.String(http.StatusBadRequest, "")
@@ -68,8 +70,13 @@ func (con controller) createSnbConfig(c echo.Context) error {
 //	@Router			/config/snb-config/{id} [put]
 func (con controller) updateSnbConfig(c echo.Context) error {
 	req := new(SnbConfig)
-	err := c.Bind(req)
-	id := uuid.MustParse(c.Param("id"))
+	if err := c.Bind(req); err != nil {
+		return c.String(http.StatusBadRequest, err.Error())
+	}
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		return c.String(http.StatusBadRequest, "Invalid id")
+	}
 	user, err := updateSnbConfig(c.Request().Context(), id, *req)
 	if err != nil {
 		return c.String(http.StatusBadRequest, "")
@@ -105,7 +112,10 @@ func (con controller) getAllSnBConfig(c echo.Context) error {
 //	@Security		Bearer
 //	@Router			/config/snb-config/{id} [get]
 func (con controller) getSnBConfig(c echo.Context) error {
-	id := uuid.MustParse(c.Param("id"))
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		return c.String(http.StatusBadRequest, "Invalid id")
+	}
 	config, err := getSnbConfig(c.Request().Context(), id)
 	if err != nil {
 		return c.String(http.StatusBadRequest, "")
@@ -124,8 +134,11 @@ func (con controller) getSnBConfig(c echo.Context) error {
 //	@Security		Bearer
 //	@Router			/config/snb-config/{id} [delete]
 func (con controller) deleteSnbConfig(c echo.Context) error {
-	id := uuid.MustParse(c.Param("id"))
-	err := deleteSnbConfig(c.Request().Context(), id)
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		return c.String(http.StatusBadRequest, "Invalid id")
+	}
+	err = deleteSnbConfig(c.Request().Context(), id)
 	if err != nil {
 		return c.String(http.StatusBadRequest, "")
 	}
@@ -155,8 +168,6 @@ func (con controller) getIntegrators(c echo.Context) error {
 //	@Security		Bearer
 //	@Router			/config/integrator-config [get]
 func (con controller) getIntegratorConfigs(c echo.Context) error {
-	req := new(IntegratorConfig)
-	err := c.Bind(req)
 	config, err := getIntegratorConfigs(c.Request().Context())
 	if err != nil {
 		return c.String(http.StatusBadRequest, "")
@@ -175,7 +186,10 @@ func (con controller) getIntegratorConfigs(c echo.Context) error {
 //	@Param			id	path	string	true	"Id"
 //	@Router			/config/integrator-config/{id} [get]
 func (con controller) getIntegratorConfig(c echo.Context) error {
-	id := uuid.MustParse(c.Param("id"))
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		return c.String(http.StatusBadRequest, "Invalid id")
+	}
 	config, err := getIntegratorConfig(c.Request().Context(), id)
 	if err != nil {
 		return c.String(http.StatusBadRequest, "")
@@ -225,8 +239,13 @@ func (con controller) createIntegratorConfig(c echo.Context) error {
 //	@Router			/config/integrator-config/{id} [put]
 func (con controller) updateIntegratorConfig(c echo.Context) error {
 	req := new(IntegratorConfig)
-	err := c.Bind(req)
-	id := uuid.MustParse(c.Param("id"))
+	if err := c.Bind(req); err != nil {
+		return c.String(http.StatusBadRequest, err.Error())
+	}
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		return c.String(http.StatusBadRequest, "Invalid id")
+	}
 	configs, err := updateIntegratorConfig(c.Request().Context(), id, *req)
 	if err != nil {
 		return c.String(http.StatusBadRequest, "")
