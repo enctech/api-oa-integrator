@@ -14,7 +14,6 @@ import (
 	"maps"
 	"net/http"
 	"strconv"
-	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -134,51 +133,71 @@ func handleIdentificationEntry(c echo.Context, job *Job, metadata *RequestMetada
 		vendors[i] = integrator.Vendor(rows[i])
 	}
 
-	var wg sync.WaitGroup
-	winner := make(chan int, 1)
-	// Session id each vendor issued on verify (Setel), by index into vendors:
-	// the winner's is saved as the vendor reference, the losers' are voided.
-	sessionIds := make([]string, len(vendors))
-
+	// Every vendor verifies at once. The first to accept wins; the others get
+	// entryWinnerGrace to answer, then entry goes ahead without them. Each
+	// loser is cancelled once its answer is known, however late.
+	type verifyResult struct {
+		i         int
+		sessionId string
+		ok        bool
+	}
+	results := make(chan verifyResult, len(vendors))
 	for i := range vendors {
-		wg.Add(1)
 		go func(i int) {
-			defer wg.Done()
 			j := metadata.party(vendors[i].IntegratorConfig.Name.String)
 			sessionId, err := integrator.VerifyVehicle(vendors[i], j, lpn, lane)
 			if err != nil {
 				j.Step("error", "vendor_rejected", map[string]any{"error": err.Error()})
+				results <- verifyResult{i: i}
 				return
 			}
 			j.Step("info", "vendor_accepted", map[string]any{"sessionId": sessionId})
-			// Each goroutine writes only its own slot; wg.Wait orders the reads.
-			sessionIds[i] = sessionId
-			select {
-			case winner <- i:
-			default: // Ignore if already filled
-			}
+			results <- verifyResult{i: i, sessionId: sessionId, ok: true}
 		}(i)
 	}
 
-	wg.Wait()
-	close(winner)
+	w := -1
+	var sessionId string // the winner's
+	var losers []verifyResult
+	var grace <-chan time.Time // nil, so never fires, until there is a winner
+	pending := len(vendors)
+collect:
+	for pending > 0 {
+		select {
+		case r := <-results:
+			pending--
+			if r.ok && w < 0 {
+				w, sessionId = r.i, r.sessionId
+				grace = time.After(entryWinnerGrace)
+				continue
+			}
+			losers = append(losers, r)
+		case <-grace:
+			break collect
+		}
+	}
 
-	w, ok := <-winner
-	if !ok {
+	if w < 0 {
 		metadata.journey.Step("warn", "no_vendor_accepted", nil)
 		go sendEmptyFinalMessage(metadata)
 		return
 	}
 	vendor := vendors[w]
 	vendorName := vendor.IntegratorConfig.Name.String
-	sessionId := sessionIds[w]
-	metadata.party(vendorName).Step("info", "vendor_won", map[string]any{"sessionId": sessionId})
-
-	for i := range vendors {
-		if i != w {
-			go integrator.CancelEntry(vendors[i], metadata.journey, sessionIds[i], "lost to "+vendorName)
-		}
+	for _, r := range losers {
+		go integrator.CancelEntry(vendors[r.i], metadata.journey, r.sessionId, "lost to "+vendorName)
 	}
+	// Vendors still verifying after the grace period are cancelled when they
+	// answer, so a late acceptance does not leave a session open.
+	if pending > 0 {
+		go func(pending int) {
+			for ; pending > 0; pending-- {
+				r := <-results
+				integrator.CancelEntry(vendors[r.i], metadata.journey, r.sessionId, "lost to "+vendorName+" (answered after grace)")
+			}
+		}(pending)
+	}
+	metadata.party(vendorName).Step("info", "vendor_won", map[string]any{"sessionId": sessionId})
 
 	go func() {
 		jsonStr, err := json.Marshal(map[string]any{
@@ -225,6 +244,10 @@ func handleIdentificationEntry(c echo.Context, job *Job, metadata *RequestMetada
 		c.Response().Header().Set("customerId", data.Customerid.String)
 	}
 }
+
+// entryWinnerGrace is how long entry waits, after the first vendor accepts,
+// for the other vendors to answer before going ahead with the winner.
+const entryWinnerGrace = 2 * time.Second
 
 // stepEntryCancelled marks an entry whose LEAVE_LOOP never came: the vendor
 // session is cancelled and a late leave loop or exit gets an empty final
