@@ -27,7 +27,7 @@ func InitDatabase() error {
 			}
 			err = db.Ping()
 			if err != nil {
-				zap.L().Sugar().With("URL", viper.GetString("database.url")).Errorf("failed ping db %v", err)
+				zap.L().Sugar().Errorf("failed ping db %v", err)
 				return err
 			}
 			driver, err := postgres.WithInstance(db, &postgres.Config{})

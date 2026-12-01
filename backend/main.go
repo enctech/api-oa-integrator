@@ -56,16 +56,13 @@ func init() {
 // @name						Authorization
 // @description				Type "Bearer" followed by a space and JWT token.
 func main() {
-
-	err := database.InitDatabase()
-
-	if err != nil {
-		panic(fmt.Sprintf("init database error %v", err))
-		return
-	}
-
+	// Logger first, so database and migration errors reach stdout.
 	zapLogger := logger.CreateLogger()
 	zap.ReplaceGlobals(zapLogger)
+
+	if err := database.InitDatabase(); err != nil {
+		panic(fmt.Sprintf("init database error %v", err))
+	}
 
 	// Initialize the database
 	db := database.D()
@@ -74,8 +71,6 @@ func main() {
 
 	// Initialize data cleaner: keeps data for 100 days, runs cleanup every 12 hours
 	database.InitCleaner(db, 100*24*time.Hour, 12*time.Hour)
-
-	fmt.Println(viper.GetString("database.url"))
 
 	defer func(zapLogger *zap.Logger) {
 		database.StopCleaner()
