@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/labstack/echo/v4"
@@ -41,20 +42,27 @@ func (con controller) getData(c echo.Context) error {
 		before = time.Now()
 	}
 
-	totalIn, _ := database.New(database.D()).GetOAEntryTransactions(c.Request().Context(), database.GetOAEntryTransactionsParams{
-		StartAt: after.UTC().Round(time.Microsecond),
-		EndAt:   before.UTC().Round(time.Microsecond),
-	})
-	totalOut, _ := database.New(database.D()).GetOAExitTransactions(c.Request().Context(), database.GetOAExitTransactionsParams{
-		StartAt: after.UTC().Round(time.Microsecond),
-		EndAt:   before.UTC().Round(time.Microsecond),
-	})
+	ctx, q := c.Request().Context(), database.New(database.D())
+	startAt, endAt := after.UTC().Round(time.Microsecond), before.UTC().Round(time.Microsecond)
 
-	totalPayment, _ := database.New(database.D()).GetTotalTransactionAmount(c.Request().Context(), database.GetTotalTransactionAmountParams{
-		Status:  "success",
-		StartAt: after.UTC().Round(time.Microsecond),
-		EndAt:   before.UTC().Round(time.Microsecond),
-	})
+	// Three independent aggregates: run them together.
+	var totalIn, totalOut int64
+	var totalPayment string
+	var wg sync.WaitGroup
+	wg.Add(3)
+	go func() {
+		defer wg.Done()
+		totalIn, _ = q.GetOAEntryTransactions(ctx, database.GetOAEntryTransactionsParams{StartAt: startAt, EndAt: endAt})
+	}()
+	go func() {
+		defer wg.Done()
+		totalOut, _ = q.GetOAExitTransactions(ctx, database.GetOAExitTransactionsParams{StartAt: startAt, EndAt: endAt})
+	}()
+	go func() {
+		defer wg.Done()
+		totalPayment, _ = q.GetTotalTransactionAmount(ctx, database.GetTotalTransactionAmountParams{Status: "success", StartAt: startAt, EndAt: endAt})
+	}()
+	wg.Wait()
 	payment, err := strconv.ParseFloat(totalPayment, 64)
 	out := map[string]any{
 		"totalPayment": payment,
@@ -74,8 +82,12 @@ func (con controller) getData(c echo.Context) error {
 //	@Produce		application/json
 //	@Router			/misc/integrator [get]
 func (con controller) getIntegratorStatus(c echo.Context) error {
-	snbStatus := getAllSnBStatus(c.Request().Context())
-	integratorsStatus := getAllIntegratorStatus(c.Request().Context())
+	var snbStatus, integratorsStatus []map[string]any
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() { defer wg.Done(); snbStatus = getAllSnBStatus(c.Request().Context()) }()
+	go func() { defer wg.Done(); integratorsStatus = getAllIntegratorStatus(c.Request().Context()) }()
+	wg.Wait()
 	out := map[string]any{
 		"snb":         snbStatus,
 		"integrators": integratorsStatus,
@@ -91,17 +103,29 @@ func getAllSnBStatus(ctx context.Context) []map[string]any {
 		return out
 	}
 
-	for _, config := range configs {
-		if config.Facility == nil || len(config.Facility) == 0 || config.Device == nil || len(config.Device) == 0 {
+	// Each check can take its full timeout, so run them together.
+	statuses := make([]string, len(configs))
+	var wg sync.WaitGroup
+	for i, config := range configs {
+		if len(config.Facility) == 0 || len(config.Device) == 0 {
 			continue
 		}
-		oaStatus := "up"
-		err := oa.CheckSystemAvailability(config.Facility[0], config.Device[0])
+		wg.Add(1)
+		go func(i int, facility, device string) {
+			defer wg.Done()
+			statuses[i] = "up"
+			if oa.CheckSystemAvailability(facility, device) != nil {
+				statuses[i] = "down"
+			}
+		}(i, config.Facility[0], config.Device[0])
+	}
+	wg.Wait()
 
-		if err != nil {
-			oaStatus = "down"
+	for i, config := range configs {
+		if statuses[i] == "" {
+			continue
 		}
-
+		oaStatus := statuses[i]
 		for _, facility := range config.Facility {
 			out = append(out, map[string]any{
 				"facility": facility,
@@ -120,37 +144,51 @@ func getAllIntegratorStatus(ctx context.Context) []map[string]any {
 		return out
 	}
 
-	for _, config := range configs {
+	statuses := make([]string, len(configs))
+	var wg sync.WaitGroup
+	for i, config := range configs {
 		if config.Url.String == "" {
 			continue
 		}
-		integratorStatus := "up"
-		err := ping(config.Url.String, config.InsecureSkipVerify.Bool)
+		wg.Add(1)
+		go func(i int, url string, insecure bool) {
+			defer wg.Done()
+			statuses[i] = "up"
+			if err := ping(url, insecure); err != nil {
+				logger.LogData("error", fmt.Sprintf("fail to ping %v %v", err, url), nil)
+				statuses[i] = "down"
+			}
+		}(i, config.Url.String, config.InsecureSkipVerify.Bool)
+	}
+	wg.Wait()
 
-		if err != nil {
-			logger.LogData("error", fmt.Sprintf("fail to ping %v %v", err, config.Url.String), nil)
-			integratorStatus = "down"
+	for i, config := range configs {
+		if statuses[i] == "" {
+			continue
 		}
-
 		out = append(out, map[string]any{
 			"integrator": config.DisplayName.String,
-			"status":     integratorStatus,
+			"status":     statuses[i],
 		})
 	}
 
 	return out
 }
 
-func ping(domain string, insecure bool) error {
-	var client = http.Client{
-		Timeout:   time.Second * 10,
-		Transport: &http.Transport{},
+// Shared so each status poll reuses connections instead of leaking a
+// fresh transport per integrator.
+var (
+	pingClient         = &http.Client{Timeout: 10 * time.Second}
+	insecurePingClient = &http.Client{
+		Timeout:   10 * time.Second,
+		Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}},
 	}
+)
 
+func ping(domain string, insecure bool) error {
+	client := pingClient
 	if insecure {
-		client.Transport = &http.Transport{
-			TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, // Ignore TLS verification
-		}
+		client = insecurePingClient
 	}
 
 	req, err := http.NewRequest("HEAD", domain, nil)

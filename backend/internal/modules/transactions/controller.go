@@ -79,17 +79,21 @@ func (con controller) getLogs(c echo.Context) error {
 	}
 
 	ctx := c.Request().Context()
+	// The count scans the whole range; run it while the page is fetched.
 	var totalData int64
-	if err := database.D().QueryRowContext(ctx, "select count(*) from logs where "+where, args...).Scan(&totalData); err != nil {
-		return c.JSON(http.StatusBadRequest, err.Error())
-	}
+	countErr := make(chan error, 1)
+	countArgs := args
+	go func() {
+		countErr <- database.D().QueryRowContext(ctx, "select count(*) from logs where "+where, countArgs...).Scan(&totalData)
+	}()
 
-	args = append(args, perPage, page*perPage)
+	args = append(args[:len(args):len(args)], perPage, page*perPage)
 	rows, err := database.D().QueryContext(ctx, fmt.Sprintf(
 		"select id, level, message, fields, created_at from logs where %s order by created_at desc limit $%d offset $%d",
 		where, len(args)-1, len(args),
 	), args...)
 	if err != nil {
+		<-countErr
 		return c.JSON(http.StatusBadRequest, err.Error())
 	}
 	defer rows.Close()
@@ -113,7 +117,11 @@ func (con controller) getLogs(c echo.Context) error {
 		})
 	}
 	if err := rows.Err(); err != nil {
+		<-countErr
 		return c.JSON(http.StatusInternalServerError, err.Error())
+	}
+	if err := <-countErr; err != nil {
+		return c.JSON(http.StatusBadRequest, err.Error())
 	}
 
 	out := utils.PaginationResponse[LogData]{
@@ -207,6 +215,21 @@ func (con controller) getOATransaction(c echo.Context) error {
 		}
 	}
 
+	var totalData int64
+	countDone := make(chan struct{})
+	go func() {
+		defer close(countDone)
+		totalData, _ = database.New(database.D()).GetOATransactionsCount(c.Request().Context(), database.GetOATransactionsCountParams{
+			StartAt:   after.UTC().Round(time.Microsecond),
+			EndAt:     before.UTC().Round(time.Microsecond),
+			ExitLane:  c.QueryParam("exitLane"),
+			EntryLane: c.QueryParam("entryLane"),
+			Lpn:       c.QueryParam("lpn"),
+			Facility:  c.QueryParam("facility"),
+			Jobid:     c.QueryParam("jobid"),
+		})
+	}()
+
 	txns, err := database.New(database.D()).GetOATransactions(c.Request().Context(), database.GetOATransactionsParams{
 		StartAt:   after.UTC().Round(time.Microsecond),
 		EndAt:     before.UTC().Round(time.Microsecond),
@@ -218,16 +241,7 @@ func (con controller) getOATransaction(c echo.Context) error {
 		Limit:     int32(perPage),
 		Offset:    int32(perPage * page),
 	})
-
-	totalData, err := database.New(database.D()).GetOATransactionsCount(c.Request().Context(), database.GetOATransactionsCountParams{
-		StartAt:   after.UTC().Round(time.Microsecond),
-		EndAt:     before.UTC().Round(time.Microsecond),
-		ExitLane:  c.QueryParam("exitLane"),
-		EntryLane: c.QueryParam("entryLane"),
-		Lpn:       c.QueryParam("lpn"),
-		Facility:  c.QueryParam("facility"),
-		Jobid:     c.QueryParam("jobid"),
-	})
+	<-countDone
 
 	var txnData []OATransaction
 
@@ -298,22 +312,28 @@ func (con controller) getLatestOATransaction(c echo.Context) error {
 		}
 	}
 
+	var totalData int64
+	countDone := make(chan struct{})
+	go func() {
+		defer close(countDone)
+		totalData, _ = database.New(database.D()).GetOATransactionsCount(c.Request().Context(), database.GetOATransactionsCountParams{
+			StartAt:   after.UTC().Round(time.Microsecond),
+			EndAt:     before.UTC().Round(time.Microsecond),
+			ExitLane:  c.QueryParam("exitLane"),
+			EntryLane: c.QueryParam("entryLane"),
+			Lpn:       c.QueryParam("lpn"),
+			Facility:  c.QueryParam("facility"),
+			Jobid:     c.QueryParam("jobid"),
+		})
+	}()
+
 	txns, err := database.New(database.D()).GetLatestOATransactions(c.Request().Context(), database.GetLatestOATransactionsParams{
 		StartAt: after.UTC().Round(time.Microsecond),
 		EndAt:   before.UTC().Round(time.Microsecond),
 		Limit:   int32(perPage),
 		Offset:  int32(page * perPage),
 	})
-
-	totalData, err := database.New(database.D()).GetOATransactionsCount(c.Request().Context(), database.GetOATransactionsCountParams{
-		StartAt:   after.UTC().Round(time.Microsecond),
-		EndAt:     before.UTC().Round(time.Microsecond),
-		ExitLane:  c.QueryParam("exitLane"),
-		EntryLane: c.QueryParam("entryLane"),
-		Lpn:       c.QueryParam("lpn"),
-		Facility:  c.QueryParam("facility"),
-		Jobid:     c.QueryParam("jobid"),
-	})
+	<-countDone
 
 	txnData := make([]OATransaction, 0)
 
@@ -387,6 +407,19 @@ func (con controller) getIntegratorTransactions(c echo.Context) error {
 		}
 	}
 
+	var totalData int64
+	countDone := make(chan struct{})
+	go func() {
+		defer close(countDone)
+		totalData, _ = database.New(database.D()).GetIntegratorTransactionsCount(c.Request().Context(), database.GetIntegratorTransactionsCountParams{
+			StartAt: after.UTC().Round(time.Microsecond),
+			EndAt:   before.UTC().Round(time.Microsecond),
+			Status:  c.QueryParam("status"),
+			Name:    c.QueryParam("integratorName"),
+			Lpn:     c.QueryParam("lpn"),
+		})
+	}()
+
 	txns, err := database.New(database.D()).GetIntegratorTransactions(c.Request().Context(), database.GetIntegratorTransactionsParams{
 		StartAt: after.UTC().Round(time.Microsecond),
 		EndAt:   before.UTC().Round(time.Microsecond),
@@ -396,14 +429,7 @@ func (con controller) getIntegratorTransactions(c echo.Context) error {
 		Limit:   int32(perPage),
 		Offset:  int32(perPage * page),
 	})
-
-	totalData, err := database.New(database.D()).GetIntegratorTransactionsCount(c.Request().Context(), database.GetIntegratorTransactionsCountParams{
-		StartAt: after.UTC().Round(time.Microsecond),
-		EndAt:   before.UTC().Round(time.Microsecond),
-		Status:  c.QueryParam("status"),
-		Name:    c.QueryParam("integratorName"),
-		Lpn:     c.QueryParam("lpn"),
-	})
+	<-countDone
 
 	txnData := []IntegratorTransactions{}
 
@@ -414,7 +440,7 @@ func (con controller) getIntegratorTransactions(c echo.Context) error {
 		}
 
 		var taxData map[string]any
-		if txn.Extra.Valid {
+		if txn.TaxData.Valid {
 			err = json.Unmarshal(txn.TaxData.RawMessage, &taxData)
 		}
 
