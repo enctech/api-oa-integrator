@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/viper"
 	"go.uber.org/zap"
 	"sync"
+	"time"
 )
 
 var lock = &sync.Mutex{}
@@ -25,6 +26,11 @@ func InitDatabase() error {
 				zap.L().Sugar().Errorf("failed open db %v", err)
 				return err
 			}
+			// database/sql keeps only 2 idle connections by default, so every
+			// burst of OA jobs, log flushes and dashboard queries re-dialed
+			// Postgres. Open connections stay unlimited, as before.
+			db.SetMaxIdleConns(20)
+			db.SetConnMaxIdleTime(5 * time.Minute)
 			err = db.Ping()
 			if err != nil {
 				zap.L().Sugar().Errorf("failed ping db %v", err)
