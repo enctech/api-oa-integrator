@@ -282,9 +282,12 @@ func watchLeaveLoopEntry(btid string, vendor integrator.Vendor, sessionId string
 		return
 	}
 
+	// Invalidate the transaction first, for every vendor, so a job arriving
+	// during the vendor call already sees it cancelled. Vendors without a
+	// cancel endpoint (TNG) only get this mark.
 	metadata.party(vendor.IntegratorConfig.Name.String).Step("warn", stepEntryCancelled, map[string]any{"timeoutSec": timeout.Seconds()})
-	integrator.CancelEntry(vendor, metadata.journey, sessionId, fmt.Sprintf("no entry leave loop within %v", timeout))
 	_ = recordStep(oaTxn, metadata, map[string]any{"steps": stepEntryCancelled})
+	integrator.CancelEntry(vendor, metadata.journey, sessionId, fmt.Sprintf("no entry leave loop within %v", timeout))
 }
 
 // leaveLoopTimeout is the site's override when set, else the config's.
@@ -380,6 +383,11 @@ func handlePaymentExit(job *Job, metadata *RequestMetadata) {
 		go sendEmptyFinalMessage(metadata)
 		return
 	}
+	if entryCancelled(oaTxn) {
+		metadata.journey.Step("warn", "payment_after_cancel", nil)
+		go sendEmptyFinalMessage(metadata)
+		return
+	}
 	prevStep := steps(oaTxn)
 
 	_ = recordStep(oaTxn, metadata, map[string]any{"steps": "payment_exit_start"})
@@ -459,6 +467,12 @@ func handleLeaveLoopExit(job *Job, metadata *RequestMetadata) {
 	oaTxn, _ := database.New(database.D()).GetLatestOATransaction(context.Background(), btid)
 	oaTxn.Businesstransactionid = btid
 	metadata.received(job, oaTxn)
+
+	if entryCancelled(oaTxn) {
+		metadata.journey.Step("warn", "exit_leave_loop_after_cancel", nil)
+		go sendEmptyFinalMessage(metadata)
+		return
+	}
 
 	var extra map[string]any
 	if err := json.Unmarshal(oaTxn.Extra.RawMessage, &extra); err != nil {
