@@ -16,28 +16,29 @@ import (
 type controller struct {
 }
 
+var identifications = []struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
+}{
+	{
+		Username: "aKr71dJ1~P_",
+		Password: "cpVh19{3L92H",
+	},
+	{
+		Username: "K6k6zm8JFW6X",
+		Password: "3Xv7Kx8hNkIg",
+	},
+	{
+		Username: "ujLDT9KAYQ",
+		Password: "kmJVWU2Qoc",
+	},
+	{
+		Username: "914",
+		Password: "914Online",
+	},
+}
+
 func isValidUser(username, password string) bool {
-	identifications := []struct {
-		Username string `json:"username"`
-		Password string `json:"password"`
-	}{
-		{
-			Username: "aKr71dJ1~P_",
-			Password: "cpVh19{3L92H",
-		},
-		{
-			Username: "K6k6zm8JFW6X",
-			Password: "3Xv7Kx8hNkIg",
-		},
-		{
-			Username: "ujLDT9KAYQ",
-			Password: "kmJVWU2Qoc",
-		},
-		{
-			Username: "914",
-			Password: "914Online",
-		},
-	}
 	// Historically this only accepted ":"+password. Echo splits the decoded
 	// basic-auth string on the first colon, so a client sending
 	// "user::password" arrives here with a leading colon still attached.
@@ -57,10 +58,30 @@ func isValidUser(username, password string) bool {
 	// flag are enough to tell a wrong password from a malformed header.
 	logger.LogData("info", "auth fail", map[string]interface{}{
 		"username":        username,
-		"password":        password,
+		"passwordLength":  len(password),
 		"startsWithColon": strings.HasPrefix(password, ":"),
 	})
 	return false
+}
+
+// logRequest logs an S&B request. It runs before the handler returns: echo
+// recycles the context afterwards, and the server closes the body.
+func logRequest(c echo.Context, name string) {
+	body, err := io.ReadAll(c.Request().Body)
+	if err != nil {
+		return
+	}
+	logRequestBody(c, name, body)
+}
+
+func logRequestBody(c echo.Context, name string, body []byte) {
+	logger.LogData("info", name, map[string]interface{}{
+		"facility":    c.Param("facility"),
+		"device":      c.Param("device"),
+		"jobId":       c.Param("jobId"),
+		"vendor":      c.Param("vendor"),
+		"requestBody": string(body),
+	})
 }
 
 func InitController(e *echo.Group) {
@@ -93,20 +114,7 @@ func InitController(e *echo.Group) {
 //	@Param			request	body	VersionRequestWrapper	false	"Request Body"
 //	@Router			/oa/AuthorizationService3rdParty/version [put]
 func (con controller) version(c echo.Context) error {
-	go func() {
-		body, err := io.ReadAll(c.Request().Body)
-		if err != nil {
-			return
-		}
-		logger.LogData("info", "version", map[string]interface{}{
-			"module":      "OK",
-			"requestBody": string(body),
-			"vendor":      c.Param("vendor"),
-		})
-		if err != nil {
-			return
-		}
-	}()
+	logRequest(c, "version")
 	return c.XML(http.StatusCreated, VersionResponse{
 		CustomerVersion: viper.GetString("app.version"),
 		Configuration:   Configuration{SupportedFunctions: []string{"job", "version", "cancel"}},
@@ -126,19 +134,7 @@ func (con controller) version(c echo.Context) error {
 //	@Param			request		body	CancelJobWrapper	false	"Request Body"
 //	@Router			/oa/AuthorizationService3rdParty/{facility}/{device}/{jobId}/cancel [put]
 func (con controller) cancel(c echo.Context) error {
-	go func() {
-		body, err := io.ReadAll(c.Request().Body)
-		if err != nil {
-			return
-		}
-		logger.LogData("info", "cancel", map[string]interface{}{
-			"facility":    c.Param("facility"),
-			"device":      c.Param("device"),
-			"jobId":       c.Param("jobId"),
-			"vendor":      c.Param("vendor"),
-			"requestBody": fmt.Sprintf("%v", string(body)),
-		})
-	}()
+	logRequest(c, "cancel")
 	return c.XML(http.StatusCreated, ConfirmationResponse{
 		ConfirmationDetailStatus: "CANCEL_ACCEPTED",
 		ConfirmationStatus:       "OK",
@@ -158,19 +154,7 @@ func (con controller) cancel(c echo.Context) error {
 //	@Param			request		body	FinalMessageSBWrapper	false	"Request Body"
 //	@Router			/oa/AuthorizationService3rdParty/{facility}/{device}/{jobId}/finalmessage [put]
 func (con controller) finalMessage(c echo.Context) error {
-	go func() {
-		body, err := io.ReadAll(c.Request().Body)
-		if err != nil {
-			return
-		}
-		logger.LogData("info", "finalMessage", map[string]interface{}{
-			"facility":    c.Param("facility"),
-			"device":      c.Param("device"),
-			"jobId":       c.Param("jobId"),
-			"vendor":      c.Param("vendor"),
-			"requestBody": fmt.Sprintf("%v", string(body)),
-		})
-	}()
+	logRequest(c, "finalMessage")
 	return c.XML(http.StatusCreated, ConfirmationResponse{
 		ConfirmationDetailStatus: "FINALMESSAGESB_RECEIVED",
 		ConfirmationStatus:       "OK",
@@ -191,19 +175,7 @@ func (con controller) finalMessage(c echo.Context) error {
 //	@Param			request		body	MediaDataWrapper	false	"Request Body"
 //	@Router			/oa/AuthorizationService3rdParty/{facility}/{device}/{jobId}/medialist [post]
 func (con controller) mediaList(c echo.Context) error {
-	go func() {
-		body, err := io.ReadAll(c.Request().Body)
-		if err != nil {
-			return
-		}
-		logger.LogData("info", "mediaList", map[string]interface{}{
-			"facility":    c.Param("facility"),
-			"device":      c.Param("device"),
-			"jobId":       c.Param("jobId"),
-			"vendor":      c.Param("vendor"),
-			"requestBody": fmt.Sprintf("%v", string(body)),
-		})
-	}()
+	logRequest(c, "mediaList")
 	return c.XML(http.StatusCreated, ConfirmationResponse{
 		ConfirmationDetailStatus: "MEDIA_DATA_RECEIVED",
 		ConfirmationStatus:       "OK",
@@ -236,13 +208,7 @@ func (con controller) createJob(c echo.Context) error {
 			ConfirmationStatus:       "OK",
 		})
 	}
-	logger.LogData("info", "createJob", map[string]interface{}{
-		"facility":    c.Param("facility"),
-		"device":      c.Param("device"),
-		"jobId":       c.Param("jobId"),
-		"vendor":      c.Param("vendor"),
-		"requestBody": fmt.Sprintf("%v", string(body)),
-	})
+	logRequestBody(c, "createJob", body)
 
 	req := new(Job)
 	err = xml.Unmarshal(body, &req)
