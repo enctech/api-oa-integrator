@@ -17,7 +17,7 @@ import (
 type logEntry struct {
 	level     string
 	message   string
-	fields    map[string]interface{}
+	fields    []byte // JSON, marshalled when logged so later map changes do not race
 	timestamp time.Time
 }
 
@@ -28,8 +28,6 @@ type LogBatcher struct {
 	flushTimer *time.Timer
 	flushDelay time.Duration
 	db         *sql.DB
-	stopCh     chan struct{}
-	wg         sync.WaitGroup
 }
 
 var (
@@ -48,27 +46,15 @@ func InitBatcher(db *sql.DB, batchSize int, flushDelay time.Duration) {
 			batchSize:  batchSize,
 			flushDelay: flushDelay,
 			db:         db,
-			stopCh:     make(chan struct{}),
 		}
-		batcher.start()
 	})
 }
 
 // Shutdown flushes remaining logs and stops the batcher
 func Shutdown() {
 	if batcher != nil {
-		close(batcher.stopCh)
-		batcher.wg.Wait()
 		batcher.flush()
 	}
-}
-
-func (b *LogBatcher) start() {
-	b.wg.Add(1)
-	go func() {
-		defer b.wg.Done()
-		<-b.stopCh
-	}()
 }
 
 func (b *LogBatcher) add(entry logEntry) {
@@ -77,26 +63,22 @@ func (b *LogBatcher) add(entry logEntry) {
 	b.mu.Lock()
 	b.buffer = append(b.buffer, entry)
 
-	// Reset or create timer
-	if b.flushTimer != nil {
-		b.flushTimer.Stop()
+	// One timer per batch, armed by its first entry, so a log line costs no
+	// timer allocation and a busy stream still flushes within flushDelay.
+	if len(b.buffer) == 1 {
+		b.flushTimer = time.AfterFunc(b.flushDelay, b.flush)
 	}
-	b.flushTimer = time.AfterFunc(b.flushDelay, func() {
-		b.flush()
-	})
 
-	// Check if batch size reached
 	if len(b.buffer) >= b.batchSize {
-		if b.flushTimer != nil {
-			b.flushTimer.Stop()
-		}
+		b.flushTimer.Stop()
 		shouldFlush = true
 	}
 	b.mu.Unlock()
 
-	// Flush outside the lock to avoid deadlock
+	// The caller is often an OA request or a vendor call: never make it wait
+	// on the insert.
 	if shouldFlush {
-		b.flush()
+		go b.flush()
 	}
 }
 
@@ -146,15 +128,10 @@ func (b *LogBatcher) bulkInsert(ctx context.Context, entries []logEntry) error {
 		query += fmt.Sprintf("($%d, $%d, $%d, $%d)",
 			paramOffset+1, paramOffset+2, paramOffset+3, paramOffset+4)
 
-		jsonString, err := json.Marshal(entry.fields)
-		if err != nil {
-			fmt.Printf("[LOG_BATCHER] WARNING: failed to marshal fields for entry %d: %v\n", i, err)
-			jsonString = []byte("{}")
-		}
 		values = append(values,
 			sql.NullString{String: entry.level, Valid: true},
 			sql.NullString{String: entry.message, Valid: true},
-			pqtype.NullRawMessage{RawMessage: jsonString, Valid: true},
+			pqtype.NullRawMessage{RawMessage: entry.fields, Valid: true},
 			entry.timestamp,
 		)
 	}
@@ -164,33 +141,27 @@ func (b *LogBatcher) bulkInsert(ctx context.Context, entries []logEntry) error {
 }
 
 func LogData(level string, msg string, fields map[string]interface{}) {
-	// Log to stdout via zap
-	out := map[string]any{
-		"level":     level,
-		"fields":    fields,
-		"timestamp": time.Now().UTC().Round(time.Microsecond),
-	}
-	logger := zap.L()
+	now := time.Now().UTC().Round(time.Microsecond)
 
-	for k, v := range out {
-		logger = logger.With(zap.Any(k, v))
+	// Log to stdout via zap, in one call rather than a child logger per field.
+	zapFields := []zap.Field{
+		zap.String("level", level),
+		zap.Any("fields", fields),
+		zap.Time("timestamp", now),
 	}
-
 	switch level {
 	case "error":
-		logger.Error(msg)
-	case "info":
-		logger.Info(msg)
+		zap.L().Error(msg, zapFields...)
 	case "debug":
-		logger.Debug(msg)
+		zap.L().Debug(msg, zapFields...)
 	case "warn":
-		logger.Warn(msg)
+		zap.L().Warn(msg, zapFields...)
 	case "fatal":
-		logger.Fatal(msg)
+		zap.L().Fatal(msg, zapFields...)
 	case "panic":
-		logger.Panic(msg)
+		zap.L().Panic(msg, zapFields...)
 	default:
-		logger.Info(msg)
+		zap.L().Info(msg, zapFields...)
 	}
 
 	// Add to batch for DB insertion
@@ -200,16 +171,20 @@ func LogData(level string, msg string, fields map[string]interface{}) {
 	}
 
 	if fields == nil {
-		fields = map[string]interface{}{
-			"timestamp": time.Now().UTC().Round(time.Microsecond),
-		}
+		fields = map[string]interface{}{"timestamp": now}
+	}
+
+	jsonFields, err := json.Marshal(fields)
+	if err != nil {
+		fmt.Printf("[LOG_BATCHER] WARNING: failed to marshal fields: %v\n", err)
+		jsonFields = []byte("{}")
 	}
 
 	entry := logEntry{
 		level:     level,
 		message:   msg,
-		fields:    fields,
-		timestamp: time.Now().UTC().Round(time.Microsecond),
+		fields:    jsonFields,
+		timestamp: now,
 	}
 	batcher.add(entry)
 }
