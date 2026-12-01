@@ -6,7 +6,10 @@ import (
 	"time"
 )
 
+// Timeout caps every vendor and S&B call. A shorter context deadline on the
+// request (TNG and Setel use 5s) still wins.
 var GlobalInsecureHttpClient = &http.Client{
+	Timeout: 10 * time.Second,
 	Transport: &LoggingRoundTripper{
 		Transport: &http.Transport{
 			TLSClientConfig: &tls.Config{
