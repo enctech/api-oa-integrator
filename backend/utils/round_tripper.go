@@ -54,25 +54,19 @@ func (lrt *LoggingRoundTripper) RoundTrip(req *http.Request) (*http.Response, er
 
 	// Capture the response body
 	responseBody, err := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
 	if err != nil {
 		resInfo["error"] = err.Error()
 		logger.LogData("info", fmt.Sprintf("HTTP Response error %v", req.URL.String()), resInfo)
 		return nil, err
 	}
-	if resp.Body != nil {
-		resInfo["response-body"] = string(responseBody)
-	}
+	resInfo["response-body"] = string(responseBody)
 
 	logger.LogData("info", fmt.Sprintf("HTTP Response %v", req.URL.String()), resInfo)
 
-	// Create a new response object with the same status, headers, and body
-	newResponse := &http.Response{
-		Status:        resp.Status,
-		StatusCode:    resp.StatusCode,
-		Header:        resp.Header,
-		Body:          io.NopCloser(bytes.NewReader(responseBody)),
-		ContentLength: int64(len(responseBody)),
-	}
+	// Hand back the same response with the body replayed from memory.
+	resp.Body = io.NopCloser(bytes.NewReader(responseBody))
+	resp.ContentLength = int64(len(responseBody))
 
-	return newResponse, nil
+	return resp, nil
 }
