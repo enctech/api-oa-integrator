@@ -178,8 +178,8 @@ func (c Config) PerformTransaction(vendorReferenceId, locationId, plateNumber, e
 			"deviceNo":   plateNumber,
 		},
 		"serialNum":       serialNum,
-		"transactionType": "C", //Complete (Closed System – populate the Entry and Exit information)
-		"entryTimestamp":  entryAt,
+		"transactionType": "C",                                         //Complete (Closed System – populate the Entry and Exit information)
+		"entryTimestamp":  entryAt.In(time.Local).Format(time.RFC3339), // same form as exitTimestamp
 		"entrySPId":       c.SpID.String,
 		"entryPlazaId":    c.PlazaId,
 		"entryLaneId":     entryLane,

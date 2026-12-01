@@ -71,6 +71,18 @@ func (m *RequestMetadata) party(p string) logger.Journey {
 	return j
 }
 
+// entryAt is when the visit entered: the created_at of its first row. Every
+// step adds a row, so t.CreatedAt is only the latest step's time. Falls back
+// to it if the lookup fails.
+func entryAt(t database.OaTransaction) time.Time {
+	at, err := database.New(database.D()).GetOATransactionEntryAt(context.Background(), t.Businesstransactionid)
+	if err != nil {
+		logger.LogData("error", fmt.Sprintf("entry time for btid=%s: %v", t.Businesstransactionid, err), nil)
+		return t.CreatedAt
+	}
+	return at
+}
+
 // vendorFor loads the transaction's integrator with the site owning facility.
 func vendorFor(t database.OaTransaction, metadata *RequestMetadata) (integrator.Vendor, error) {
 	row, err := database.New(database.D()).GetVendorByConfigAndFacility(context.Background(), database.GetVendorByConfigAndFacilityParams{
@@ -436,7 +448,7 @@ func handlePaymentExit(job *Job, metadata *RequestMetadata) {
 		EntryLane:             oaTxn.EntryLane.String,
 		ExitLane:              oaTxn.ExitLane.String,
 		Amount:                amount / 100,
-		EntryAt:               oaTxn.CreatedAt,
+		EntryAt:               entryAt(oaTxn),
 		BusinessTransactionId: btid,
 		Vendor:                vendor,
 		Facility:              metadata.facility,
@@ -489,7 +501,7 @@ func handleLeaveLoopExit(job *Job, metadata *RequestMetadata) {
 				EntryLane:             oaTxn.EntryLane.String,
 				ExitLane:              oaTxn.ExitLane.String,
 				Amount:                0.00,
-				EntryAt:               oaTxn.CreatedAt,
+				EntryAt:               entryAt(oaTxn),
 				BusinessTransactionId: btid,
 				Vendor:                vendor,
 				Facility:              metadata.facility,

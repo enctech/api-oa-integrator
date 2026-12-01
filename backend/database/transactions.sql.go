@@ -438,6 +438,22 @@ func (q *Queries) GetOATransaction(ctx context.Context, businesstransactionid st
 	return i, err
 }
 
+const getOATransactionEntryAt = `-- name: GetOATransactionEntryAt :one
+select created_at
+from oa_transactions
+where businesstransactionid = $1
+order by created_at
+limit 1
+`
+
+// Each step adds a row, so the visit's first row is the entry.
+func (q *Queries) GetOATransactionEntryAt(ctx context.Context, businesstransactionid string) (time.Time, error) {
+	row := q.queryRow(ctx, q.getOATransactionEntryAtStmt, getOATransactionEntryAt, businesstransactionid)
+	var created_at time.Time
+	err := row.Scan(&created_at)
+	return created_at, err
+}
+
 const getOATransactionVendorReferenceId = `-- name: GetOATransactionVendorReferenceId :one
 select vendor_reference_id
 from oa_transactions

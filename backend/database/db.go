@@ -105,6 +105,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.getOATransactionStmt, err = db.PrepareContext(ctx, getOATransaction); err != nil {
 		return nil, fmt.Errorf("error preparing query GetOATransaction: %w", err)
 	}
+	if q.getOATransactionEntryAtStmt, err = db.PrepareContext(ctx, getOATransactionEntryAt); err != nil {
+		return nil, fmt.Errorf("error preparing query GetOATransactionEntryAt: %w", err)
+	}
 	if q.getOATransactionVendorReferenceIdStmt, err = db.PrepareContext(ctx, getOATransactionVendorReferenceId); err != nil {
 		return nil, fmt.Errorf("error preparing query GetOATransactionVendorReferenceId: %w", err)
 	}
@@ -287,6 +290,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing getOATransactionStmt: %w", cerr)
 		}
 	}
+	if q.getOATransactionEntryAtStmt != nil {
+		if cerr := q.getOATransactionEntryAtStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing getOATransactionEntryAtStmt: %w", cerr)
+		}
+	}
 	if q.getOATransactionVendorReferenceIdStmt != nil {
 		if cerr := q.getOATransactionVendorReferenceIdStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing getOATransactionVendorReferenceIdStmt: %w", cerr)
@@ -423,6 +431,7 @@ type Queries struct {
 	getOAEntryTransactionsStmt            *sql.Stmt
 	getOAExitTransactionsStmt             *sql.Stmt
 	getOATransactionStmt                  *sql.Stmt
+	getOATransactionEntryAtStmt           *sql.Stmt
 	getOATransactionVendorReferenceIdStmt *sql.Stmt
 	getOATransactionsStmt                 *sql.Stmt
 	getOATransactionsCountStmt            *sql.Stmt
@@ -470,6 +479,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		getOAEntryTransactionsStmt:            q.getOAEntryTransactionsStmt,
 		getOAExitTransactionsStmt:             q.getOAExitTransactionsStmt,
 		getOATransactionStmt:                  q.getOATransactionStmt,
+		getOATransactionEntryAtStmt:           q.getOATransactionEntryAtStmt,
 		getOATransactionVendorReferenceIdStmt: q.getOATransactionVendorReferenceIdStmt,
 		getOATransactionsStmt:                 q.getOATransactionsStmt,
 		getOATransactionsCountStmt:            q.getOATransactionsCountStmt,
