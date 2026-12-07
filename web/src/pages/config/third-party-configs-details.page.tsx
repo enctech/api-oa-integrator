@@ -60,6 +60,8 @@ interface FormData {
     apiSecret: string;
     // Empty uses the config's timeout.
     leaveLoopTimeoutSec: string;
+    // Comma-separated entry lanes; empty serves every lane.
+    lanes: string;
     // Objects rather than plain strings: useFieldArray cannot manage an array
     // of primitives. Flattened back to string[] on submit.
     facilities: { facility: string }[];
@@ -266,6 +268,7 @@ const ThirdPartyConfigsDetailsPage = () => {
         leaveLoopTimeoutSec: g.leaveLoopTimeoutSec
           ? String(g.leaveLoopTimeoutSec)
           : "",
+        lanes: (g.lanes || []).join(", "),
         facilities: (g.facilities || []).map((facility) => ({ facility })),
       })),
     );
@@ -296,6 +299,10 @@ const ThirdPartyConfigsDetailsPage = () => {
       apiKey: g.apiKey,
       apiSecret: g.apiSecret,
       leaveLoopTimeoutSec: +g.leaveLoopTimeoutSec || undefined,
+      lanes: (g.lanes || "")
+        .split(",")
+        .map((l) => l.trim())
+        .filter(Boolean),
       facilities: (g.facilities || []).map((f) => f.facility).filter(Boolean),
     }));
 
@@ -811,6 +818,20 @@ const ThirdPartyConfigsDetailsPage = () => {
                       )}
                     />
                   </div>
+                  <div className="pl-12 mt-4">
+                    <div>Only these entry lanes (comma-separated)</div>
+                    <TextField
+                      placeholder="All lanes"
+                      helperText="Listed lanes are served by this site only, not by other configs at the facility."
+                      disabled={!isEditing}
+                      sx={{
+                        "& .MuiInputBase-input.Mui-disabled": {
+                          WebkitTextFillColor: "#000000",
+                        },
+                      }}
+                      {...register(`groups.${groupIndex}.lanes` as const)}
+                    />
+                  </div>
                   <div className="pl-12">
                     <GroupFacilities
                       control={control}
@@ -834,6 +855,7 @@ const ThirdPartyConfigsDetailsPage = () => {
                   apiKey: "",
                   apiSecret: "",
                   leaveLoopTimeoutSec: "",
+                  lanes: "",
                   facilities: [],
                 });
               }}

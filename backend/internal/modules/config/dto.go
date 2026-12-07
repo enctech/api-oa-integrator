@@ -46,6 +46,9 @@ type PlazaGroup struct {
 	ApiSecret        string `json:"apiSecret,omitempty"`
 	// LeaveLoopTimeoutSec overrides the config's value for this site; nil
 	// uses the config's.
-	LeaveLoopTimeoutSec *int32   `json:"leaveLoopTimeoutSec,omitempty"`
-	Facilities          []string `json:"facilities"`
+	LeaveLoopTimeoutSec *int32 `json:"leaveLoopTimeoutSec,omitempty"`
+	// Lanes limits the site to these entry lanes (S&B device numbers) and
+	// takes them from the facility's other sites. Empty serves every lane.
+	Lanes      []string `json:"lanes"`
+	Facilities []string `json:"facilities"`
 }

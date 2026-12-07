@@ -88,6 +88,7 @@ type IntegratorSite struct {
 	LeaveLoopTimeoutSec sql.NullInt32
 	CreatedAt           time.Time
 	UpdatedAt           time.Time
+	Lanes               []string
 }
 
 type IntegratorSiteFacility struct {

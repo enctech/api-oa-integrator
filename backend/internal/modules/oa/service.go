@@ -105,12 +105,16 @@ func handleIdentificationEntry(c echo.Context, job *Job, metadata *RequestMetada
 	customerId := encryptLpn(lpn)
 	metadata.received(job, database.OaTransaction{Businesstransactionid: btid})
 
-	// Only configs with a site owning this facility can verify the vehicle. If
+	// Only configs with a site owning this facility can verify the vehicle. A
+	// site limited to lanes takes those lanes from the facility-wide sites. If
 	// there are none, answer S&B before opening a transaction or calling any
 	// vendor.
-	rows, err := database.New(database.D()).GetVendorsByFacility(context.Background(), metadata.facility)
+	rows, err := database.New(database.D()).GetVendorsByFacility(context.Background(), database.GetVendorsByFacilityParams{
+		Facility: metadata.facility,
+		Lane:     lane,
+	})
 	if err != nil || len(rows) == 0 {
-		metadata.journey.Step("warn", "entry_no_site", map[string]any{"facility": metadata.facility})
+		metadata.journey.Step("warn", "entry_no_site", map[string]any{"facility": metadata.facility, "lane": lane})
 		go sendEmptyFinalMessage(metadata)
 		return
 	}

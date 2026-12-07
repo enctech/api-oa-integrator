@@ -96,7 +96,8 @@ create table integrator_site
     api_secret           varchar,
     leave_loop_timeout_sec int,
     created_at           timestamp not null default NOW(),
-    updated_at           timestamp not null default NOW()
+    updated_at           timestamp not null default NOW(),
+    lanes                varchar[] not null default '{}'
 );
 
 create table integrator_site_facility

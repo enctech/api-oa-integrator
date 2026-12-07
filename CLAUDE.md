@@ -95,3 +95,13 @@ final message. The timeout is `integrator_config.leave_loop_timeout_sec`
 (default 30), overridden per site by `integrator_site.leave_loop_timeout_sec`.
 Both are set on the integrator config page. The timer is in memory, so a
 backend restart drops pending cancels.
+
+## Lane-limited sites
+
+A site's optional `lanes` (S&B entry device numbers, set on the integrator
+config page) limits it to those entry lanes at its facilities. When a site
+lists the entry lane, only sites listing it verify the entry; the facility's
+other sites (e.g. live TNG/Setel) do not see it. Empty serves every lane.
+Exits follow the entry's config, so they need no lane setting. Used to give a
+production test config one dedicated lane; clear the lanes or delete the
+config to hand the lane back.

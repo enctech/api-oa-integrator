@@ -86,6 +86,9 @@ export interface PlazaGroup {
   apiSecret?: string;
   // Overrides the config's leave loop timeout for this site.
   leaveLoopTimeoutSec?: number;
+  // Entry lanes (S&B device numbers) this site is limited to; they are taken
+  // from the facility's other sites. Empty serves every lane.
+  lanes?: string[];
   // OA facility IDs belonging to this site.
   facilities: string[];
 }

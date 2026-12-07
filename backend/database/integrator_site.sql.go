@@ -32,9 +32,9 @@ func (q *Queries) AddSiteFacility(ctx context.Context, arg AddSiteFacilityParams
 
 const createSite = `-- name: CreateSite :one
 insert into integrator_site (id, integrator_config_id, provider_id, client_id, vendor_location_id, api_key, api_secret,
-                             leave_loop_timeout_sec)
-values (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7)
-returning id, integrator_config_id, provider_id, client_id, vendor_location_id, api_key, api_secret, leave_loop_timeout_sec, created_at, updated_at
+                             leave_loop_timeout_sec, lanes)
+values (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8)
+returning id, integrator_config_id, provider_id, client_id, vendor_location_id, api_key, api_secret, leave_loop_timeout_sec, created_at, updated_at, lanes
 `
 
 type CreateSiteParams struct {
@@ -45,6 +45,7 @@ type CreateSiteParams struct {
 	ApiKey              sql.NullString
 	ApiSecret           sql.NullString
 	LeaveLoopTimeoutSec sql.NullInt32
+	Lanes               []string
 }
 
 func (q *Queries) CreateSite(ctx context.Context, arg CreateSiteParams) (IntegratorSite, error) {
@@ -56,6 +57,7 @@ func (q *Queries) CreateSite(ctx context.Context, arg CreateSiteParams) (Integra
 		arg.ApiKey,
 		arg.ApiSecret,
 		arg.LeaveLoopTimeoutSec,
+		pq.Array(arg.Lanes),
 	)
 	var i IntegratorSite
 	err := row.Scan(
@@ -69,6 +71,7 @@ func (q *Queries) CreateSite(ctx context.Context, arg CreateSiteParams) (Integra
 		&i.LeaveLoopTimeoutSec,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		pq.Array(&i.Lanes),
 	)
 	return i, err
 }
@@ -86,7 +89,7 @@ func (q *Queries) DeleteSitesByConfig(ctx context.Context, integratorConfigID uu
 }
 
 const getSitesByConfig = `-- name: GetSitesByConfig :many
-select s.id, s.integrator_config_id, s.provider_id, s.client_id, s.vendor_location_id, s.api_key, s.api_secret, s.leave_loop_timeout_sec, s.created_at, s.updated_at,
+select s.id, s.integrator_config_id, s.provider_id, s.client_id, s.vendor_location_id, s.api_key, s.api_secret, s.leave_loop_timeout_sec, s.created_at, s.updated_at, s.lanes,
        coalesce(
                        array_agg(f.facility order by f.facility)
                        filter (where f.facility is not null),
@@ -110,6 +113,7 @@ type GetSitesByConfigRow struct {
 	LeaveLoopTimeoutSec sql.NullInt32
 	CreatedAt           time.Time
 	UpdatedAt           time.Time
+	Lanes               []string
 	Facilities          []string
 }
 
@@ -133,6 +137,7 @@ func (q *Queries) GetSitesByConfig(ctx context.Context, integratorConfigID uuid.
 			&i.LeaveLoopTimeoutSec,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			pq.Array(&i.Lanes),
 			pq.Array(&i.Facilities),
 		); err != nil {
 			return nil, err
@@ -149,7 +154,7 @@ func (q *Queries) GetSitesByConfig(ctx context.Context, integratorConfigID uuid.
 }
 
 const getVendorByConfigAndFacility = `-- name: GetVendorByConfigAndFacility :one
-select c.id, c.client_id, c.provider_id, c.name, c.display_name, c.integrator_name, c.sp_id, c.plaza_id_map, c.extra, c.url, c.tax_rate, c.surcharge, c.surchange_type, c.insecure_skip_verify, c.leave_loop_timeout_sec, c.created_at, c.updated_at, c.deleted_at, s.id, s.integrator_config_id, s.provider_id, s.client_id, s.vendor_location_id, s.api_key, s.api_secret, s.leave_loop_timeout_sec, s.created_at, s.updated_at
+select c.id, c.client_id, c.provider_id, c.name, c.display_name, c.integrator_name, c.sp_id, c.plaza_id_map, c.extra, c.url, c.tax_rate, c.surcharge, c.surchange_type, c.insecure_skip_verify, c.leave_loop_timeout_sec, c.created_at, c.updated_at, c.deleted_at, s.id, s.integrator_config_id, s.provider_id, s.client_id, s.vendor_location_id, s.api_key, s.api_secret, s.leave_loop_timeout_sec, s.created_at, s.updated_at, s.lanes
 from integrator_site_facility f
          join integrator_site s on s.id = f.site_id
          join integrator_config c on c.id = s.integrator_config_id
@@ -200,18 +205,35 @@ func (q *Queries) GetVendorByConfigAndFacility(ctx context.Context, arg GetVendo
 		&i.IntegratorSite.LeaveLoopTimeoutSec,
 		&i.IntegratorSite.CreatedAt,
 		&i.IntegratorSite.UpdatedAt,
+		pq.Array(&i.IntegratorSite.Lanes),
 	)
 	return i, err
 }
 
 const getVendorsByFacility = `-- name: GetVendorsByFacility :many
-select c.id, c.client_id, c.provider_id, c.name, c.display_name, c.integrator_name, c.sp_id, c.plaza_id_map, c.extra, c.url, c.tax_rate, c.surcharge, c.surchange_type, c.insecure_skip_verify, c.leave_loop_timeout_sec, c.created_at, c.updated_at, c.deleted_at, s.id, s.integrator_config_id, s.provider_id, s.client_id, s.vendor_location_id, s.api_key, s.api_secret, s.leave_loop_timeout_sec, s.created_at, s.updated_at
+select c.id, c.client_id, c.provider_id, c.name, c.display_name, c.integrator_name, c.sp_id, c.plaza_id_map, c.extra, c.url, c.tax_rate, c.surcharge, c.surchange_type, c.insecure_skip_verify, c.leave_loop_timeout_sec, c.created_at, c.updated_at, c.deleted_at, s.id, s.integrator_config_id, s.provider_id, s.client_id, s.vendor_location_id, s.api_key, s.api_secret, s.leave_loop_timeout_sec, s.created_at, s.updated_at, s.lanes
 from integrator_site_facility f
          join integrator_site s on s.id = f.site_id
          join integrator_config c on c.id = s.integrator_config_id
 where f.facility = $1
   and c.deleted_at is null
+  and case
+          when exists (select 1
+                       from integrator_site_facility f2
+                                join integrator_site s2 on s2.id = f2.site_id
+                                join integrator_config c2 on c2.id = s2.integrator_config_id
+                       where f2.facility = $1
+                         and c2.deleted_at is null
+                         and $2::text = any (s2.lanes))
+              then $2::text = any (s.lanes)
+          else cardinality(s.lanes) = 0
+    end
 `
+
+type GetVendorsByFacilityParams struct {
+	Facility string
+	Lane     string
+}
 
 type GetVendorsByFacilityRow struct {
 	IntegratorConfig IntegratorConfig
@@ -220,8 +242,11 @@ type GetVendorsByFacilityRow struct {
 
 // Every live config with a site owning the facility, joined to that site.
 // Facilities are unique per config, so each config appears at most once.
-func (q *Queries) GetVendorsByFacility(ctx context.Context, facility string) ([]GetVendorsByFacilityRow, error) {
-	rows, err := q.query(ctx, q.getVendorsByFacilityStmt, getVendorsByFacility, facility)
+// If any site there lists the entry lane, only sites listing it are returned;
+// otherwise only sites without lanes, so a lane-limited site never serves
+// other lanes and takes its lanes away from the facility-wide sites.
+func (q *Queries) GetVendorsByFacility(ctx context.Context, arg GetVendorsByFacilityParams) ([]GetVendorsByFacilityRow, error) {
+	rows, err := q.query(ctx, q.getVendorsByFacilityStmt, getVendorsByFacility, arg.Facility, arg.Lane)
 	if err != nil {
 		return nil, err
 	}
@@ -258,6 +283,7 @@ func (q *Queries) GetVendorsByFacility(ctx context.Context, facility string) ([]
 			&i.IntegratorSite.LeaveLoopTimeoutSec,
 			&i.IntegratorSite.CreatedAt,
 			&i.IntegratorSite.UpdatedAt,
+			pq.Array(&i.IntegratorSite.Lanes),
 		); err != nil {
 			return nil, err
 		}

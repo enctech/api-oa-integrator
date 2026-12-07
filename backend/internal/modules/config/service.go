@@ -323,6 +323,7 @@ func sitesFor(ctx context.Context, configID uuid.UUID) []PlazaGroup {
 			ApiKey:              r.ApiKey.String,
 			ApiSecret:           r.ApiSecret.String,
 			LeaveLoopTimeoutSec: nullInt32Ptr(r.LeaveLoopTimeoutSec),
+			Lanes:               r.Lanes,
 			Facilities:          r.Facilities,
 		})
 	}
@@ -355,6 +356,7 @@ func replaceSites(ctx context.Context, configID uuid.UUID, groups []PlazaGroup) 
 				Int32: derefInt32(g.LeaveLoopTimeoutSec),
 				Valid: derefInt32(g.LeaveLoopTimeoutSec) > 0,
 			},
+			Lanes: cleanLanes(g.Lanes),
 		})
 		if err != nil {
 			return err
@@ -399,4 +401,20 @@ func derefInt32(p *int32) int32 {
 		return 0
 	}
 	return *p
+}
+
+// cleanLanes trims the submitted lanes and drops blanks and repeats. Never
+// nil: the column is not null.
+func cleanLanes(lanes []string) []string {
+	out := []string{}
+	seen := map[string]bool{}
+	for _, l := range lanes {
+		l = strings.TrimSpace(l)
+		if l == "" || seen[l] {
+			continue
+		}
+		seen[l] = true
+		out = append(out, l)
+	}
+	return out
 }
