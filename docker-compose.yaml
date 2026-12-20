@@ -10,7 +10,7 @@ services:
           - type=registry,ref=ghcr.io/enctech/backend-dwservice:buildcache
         cache-to:
           - type=registry,ref=ghcr.io/enctech/backend-dwservice:buildcache,mode=max
-    image: ghcr.io/enctech/backend-dwservice:0.53-internal
+    image: ghcr.io/enctech/backend-dwservice:0.54-internal
     container_name: backend
     environment:
       - TZ=Asia/Singapore
@@ -32,7 +32,7 @@ services:
           - type=registry,ref=ghcr.io/enctech/web-dwservice:buildcache
         cache-to:
           - type=registry,ref=ghcr.io/enctech/web-dwservice:buildcache,mode=max
-    image: ghcr.io/enctech/web-dwservice:0.21-internal
+    image: ghcr.io/enctech/web-dwservice:0.22-internal
     container_name: web
     depends_on:
       - backend
