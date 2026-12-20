@@ -24,6 +24,7 @@ func InitServer() {
 	misc.InitController(g)
 	health.InitController(g)
 	oa.InitController(g)
+	go oa.SweepLeaveLoops()
 	auth.InitController(g)
 	config.InitController(g)
 	transactions.InitController(g)

@@ -14,6 +14,55 @@ import (
 	"github.com/sqlc-dev/pqtype"
 )
 
+const claimDueLeaveLoops = `-- name: ClaimDueLeaveLoops :many
+update oa_transactions
+set leave_loop_deadline = null
+where leave_loop_deadline <= now()
+returning id, integrator_id, businesstransactionid, lpn, customerid, jobid, facility, device, extra, entry_lane, exit_lane, vendor_reference_id, leave_loop_deadline, created_at, updated_at
+`
+
+// Clears every passed deadline and returns those rows, so each is handled
+// once even with several backends. The caller checks the visit is still at
+// identification_entry_done.
+func (q *Queries) ClaimDueLeaveLoops(ctx context.Context) ([]OaTransaction, error) {
+	rows, err := q.query(ctx, q.claimDueLeaveLoopsStmt, claimDueLeaveLoops)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OaTransaction{}
+	for rows.Next() {
+		var i OaTransaction
+		if err := rows.Scan(
+			&i.ID,
+			&i.IntegratorID,
+			&i.Businesstransactionid,
+			&i.Lpn,
+			&i.Customerid,
+			&i.Jobid,
+			&i.Facility,
+			&i.Device,
+			&i.Extra,
+			&i.EntryLane,
+			&i.ExitLane,
+			&i.VendorReferenceID,
+			&i.LeaveLoopDeadline,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const createIntegratorTransaction = `-- name: CreateIntegratorTransaction :one
 with inserted_transaction as (
     insert into integrator_transactions (business_transaction_id, lpn, integrator_id, status, amount, error, tax_data,
@@ -118,7 +167,7 @@ const createOATransaction = `-- name: CreateOATransaction :one
 insert into oa_transactions (businesstransactionid, lpn, customerid, jobid, facility, device, extra, entry_lane,
                              exit_lane, integrator_id)
 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-returning id, integrator_id, businesstransactionid, lpn, customerid, jobid, facility, device, extra, entry_lane, exit_lane, vendor_reference_id, created_at, updated_at
+returning id, integrator_id, businesstransactionid, lpn, customerid, jobid, facility, device, extra, entry_lane, exit_lane, vendor_reference_id, leave_loop_deadline, created_at, updated_at
 `
 
 type CreateOATransactionParams struct {
@@ -161,6 +210,7 @@ func (q *Queries) CreateOATransaction(ctx context.Context, arg CreateOATransacti
 		&i.EntryLane,
 		&i.ExitLane,
 		&i.VendorReferenceID,
+		&i.LeaveLoopDeadline,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -282,7 +332,7 @@ func (q *Queries) GetIntegratorTransactionsCount(ctx context.Context, arg GetInt
 }
 
 const getLatestOATransaction = `-- name: GetLatestOATransaction :one
-select id, integrator_id, businesstransactionid, lpn, customerid, jobid, facility, device, extra, entry_lane, exit_lane, vendor_reference_id, created_at, updated_at
+select id, integrator_id, businesstransactionid, lpn, customerid, jobid, facility, device, extra, entry_lane, exit_lane, vendor_reference_id, leave_loop_deadline, created_at, updated_at
 from oa_transactions
 where businesstransactionid = $1
 order by created_at desc
@@ -305,6 +355,7 @@ func (q *Queries) GetLatestOATransaction(ctx context.Context, businesstransactio
 		&i.EntryLane,
 		&i.ExitLane,
 		&i.VendorReferenceID,
+		&i.LeaveLoopDeadline,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -312,7 +363,7 @@ func (q *Queries) GetLatestOATransaction(ctx context.Context, businesstransactio
 }
 
 const getLatestOATransactions = `-- name: GetLatestOATransactions :many
-select id, integrator_id, businesstransactionid, lpn, customerid, jobid, facility, device, extra, entry_lane, exit_lane, vendor_reference_id, created_at, updated_at
+select id, integrator_id, businesstransactionid, lpn, customerid, jobid, facility, device, extra, entry_lane, exit_lane, vendor_reference_id, leave_loop_deadline, created_at, updated_at
 from oa_transactions
 where updated_at >= $3
   and updated_at <= $4
@@ -354,6 +405,7 @@ func (q *Queries) GetLatestOATransactions(ctx context.Context, arg GetLatestOATr
 			&i.EntryLane,
 			&i.ExitLane,
 			&i.VendorReferenceID,
+			&i.LeaveLoopDeadline,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
@@ -411,7 +463,7 @@ func (q *Queries) GetOAExitTransactions(ctx context.Context, arg GetOAExitTransa
 }
 
 const getOATransaction = `-- name: GetOATransaction :one
-select id, integrator_id, businesstransactionid, lpn, customerid, jobid, facility, device, extra, entry_lane, exit_lane, vendor_reference_id, created_at, updated_at
+select id, integrator_id, businesstransactionid, lpn, customerid, jobid, facility, device, extra, entry_lane, exit_lane, vendor_reference_id, leave_loop_deadline, created_at, updated_at
 from oa_transactions
 where businesstransactionid = $1
 `
@@ -432,6 +484,7 @@ func (q *Queries) GetOATransaction(ctx context.Context, businesstransactionid st
 		&i.EntryLane,
 		&i.ExitLane,
 		&i.VendorReferenceID,
+		&i.LeaveLoopDeadline,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -471,7 +524,7 @@ func (q *Queries) GetOATransactionVendorReferenceId(ctx context.Context, busines
 }
 
 const getOATransactions = `-- name: GetOATransactions :many
-select id, integrator_id, businesstransactionid, lpn, customerid, jobid, facility, device, extra, entry_lane, exit_lane, vendor_reference_id, created_at, updated_at
+select id, integrator_id, businesstransactionid, lpn, customerid, jobid, facility, device, extra, entry_lane, exit_lane, vendor_reference_id, leave_loop_deadline, created_at, updated_at
 from oa_transactions
 where lpn like concat('%', $3::text, '%')
   and jobid::text like concat('%', $4::text, '%')
@@ -529,6 +582,7 @@ func (q *Queries) GetOATransactions(ctx context.Context, arg GetOATransactionsPa
 			&i.EntryLane,
 			&i.ExitLane,
 			&i.VendorReferenceID,
+			&i.LeaveLoopDeadline,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
@@ -614,9 +668,11 @@ set lpn           = coalesce($2, lpn),
     extra         = coalesce($7, extra),
     exit_lane     = coalesce($8, exit_lane),
     integrator_id = coalesce($9, integrator_id),
-    vendor_reference_id = coalesce($10, vendor_reference_id)
+    vendor_reference_id = coalesce($10, vendor_reference_id),
+    leave_loop_deadline = coalesce(now() + $11::int * interval '1 second',
+                                   leave_loop_deadline)
 where businesstransactionid = $1
-returning id, integrator_id, businesstransactionid, lpn, customerid, jobid, facility, device, extra, entry_lane, exit_lane, vendor_reference_id, created_at, updated_at
+returning id, integrator_id, businesstransactionid, lpn, customerid, jobid, facility, device, extra, entry_lane, exit_lane, vendor_reference_id, leave_loop_deadline, created_at, updated_at
 `
 
 type UpdateOATransactionParams struct {
@@ -630,6 +686,7 @@ type UpdateOATransactionParams struct {
 	ExitLane              sql.NullString
 	IntegratorID          uuid.NullUUID
 	VendorReferenceID     sql.NullString
+	LeaveLoopTimeoutSec   sql.NullInt32
 }
 
 func (q *Queries) UpdateOATransaction(ctx context.Context, arg UpdateOATransactionParams) (OaTransaction, error) {
@@ -644,6 +701,7 @@ func (q *Queries) UpdateOATransaction(ctx context.Context, arg UpdateOATransacti
 		arg.ExitLane,
 		arg.IntegratorID,
 		arg.VendorReferenceID,
+		arg.LeaveLoopTimeoutSec,
 	)
 	var i OaTransaction
 	err := row.Scan(
@@ -659,6 +717,7 @@ func (q *Queries) UpdateOATransaction(ctx context.Context, arg UpdateOATransacti
 		&i.EntryLane,
 		&i.ExitLane,
 		&i.VendorReferenceID,
+		&i.LeaveLoopDeadline,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)

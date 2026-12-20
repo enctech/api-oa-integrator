@@ -93,8 +93,12 @@ not arrive in time, it cancels the vendor session and records the step
 `entry_cancelled_no_leave_loop`; later jobs for that transaction get an empty
 final message. The timeout is `integrator_config.leave_loop_timeout_sec`
 (default 30), overridden per site by `integrator_site.leave_loop_timeout_sec`.
-Both are set on the integrator config page. The timer is in memory, so a
-backend restart drops pending cancels.
+Both are set on the integrator config page. The entry row stores the
+deadline in `oa_transactions.leave_loop_deadline`. A sweeper in the backend
+reads due deadlines every second, clears them, and cancels the entries that
+are still at `identification_entry_done`. Pending cancels survive a backend
+restart. If the backend stops after it clears a deadline and before the
+cancel, that one cancel is lost.
 
 ## Lane-limited sites
 

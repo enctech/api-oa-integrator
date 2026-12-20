@@ -27,6 +27,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.addSiteFacilityStmt, err = db.PrepareContext(ctx, addSiteFacility); err != nil {
 		return nil, fmt.Errorf("error preparing query AddSiteFacility: %w", err)
 	}
+	if q.claimDueLeaveLoopsStmt, err = db.PrepareContext(ctx, claimDueLeaveLoops); err != nil {
+		return nil, fmt.Errorf("error preparing query ClaimDueLeaveLoops: %w", err)
+	}
 	if q.countLogsStmt, err = db.PrepareContext(ctx, countLogs); err != nil {
 		return nil, fmt.Errorf("error preparing query CountLogs: %w", err)
 	}
@@ -158,6 +161,11 @@ func (q *Queries) Close() error {
 	if q.addSiteFacilityStmt != nil {
 		if cerr := q.addSiteFacilityStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing addSiteFacilityStmt: %w", cerr)
+		}
+	}
+	if q.claimDueLeaveLoopsStmt != nil {
+		if cerr := q.claimDueLeaveLoopsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing claimDueLeaveLoopsStmt: %w", cerr)
 		}
 	}
 	if q.countLogsStmt != nil {
@@ -405,6 +413,7 @@ type Queries struct {
 	db                                    DBTX
 	tx                                    *sql.Tx
 	addSiteFacilityStmt                   *sql.Stmt
+	claimDueLeaveLoopsStmt                *sql.Stmt
 	countLogsStmt                         *sql.Stmt
 	createIntegratorConfigStmt            *sql.Stmt
 	createIntegratorTransactionStmt       *sql.Stmt
@@ -453,6 +462,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		db:                                    tx,
 		tx:                                    tx,
 		addSiteFacilityStmt:                   q.addSiteFacilityStmt,
+		claimDueLeaveLoopsStmt:                q.claimDueLeaveLoopsStmt,
 		countLogsStmt:                         q.countLogsStmt,
 		createIntegratorConfigStmt:            q.createIntegratorConfigStmt,
 		createIntegratorTransactionStmt:       q.createIntegratorTransactionStmt,

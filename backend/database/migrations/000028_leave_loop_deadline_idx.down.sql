@@ -1,0 +1,1 @@
+drop index if exists idx_oa_transactions_leave_loop_deadline;

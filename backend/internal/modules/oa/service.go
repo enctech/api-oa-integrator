@@ -215,6 +215,7 @@ collect:
 	}
 	metadata.party(vendorName).Step("info", "vendor_won", map[string]any{"sessionId": sessionId})
 
+	timeout := leaveLoopTimeout(vendor)
 	go func() {
 		jsonStr, err := json.Marshal(map[string]any{
 			"steps": "identification_entry_done",
@@ -232,6 +233,8 @@ collect:
 				UUID: vendor.IntegratorConfig.ID, Valid: true,
 			},
 			VendorReferenceID: sql.NullString{String: sessionId, Valid: sessionId != ""},
+			// The sweeper cancels the entry if LEAVE_LOOP has not come by then.
+			LeaveLoopTimeoutSec: sql.NullInt32{Int32: int32(timeout / time.Second), Valid: true},
 		})
 		if err != nil {
 			// Without the integrator and vendor reference saved, exit cannot
@@ -252,7 +255,7 @@ collect:
 			},
 			PaymentInformation: BuildPaymentInformation(nil),
 		}, vendor)
-		watchLeaveLoopEntry(btid, vendor, sessionId, metadata)
+		metadata.journey.Step("info", "leave_loop_wait", map[string]any{"timeoutSec": timeout.Seconds()})
 	}()
 
 	if c.Request().Header.Get("istest") != "" {
@@ -280,30 +283,54 @@ func entryCancelled(t database.OaTransaction) bool {
 	return steps(t) == stepEntryCancelled
 }
 
-// watchLeaveLoopEntry waits the leave loop timeout after a successful entry
-// identification. If the entry is still at identification_entry_done the
-// vehicle never drove in, so the vendor session is cancelled.
-// ponytail: in-memory wait, lost on restart; sweep identification_entry_done rows if that matters.
-func watchLeaveLoopEntry(btid string, vendor integrator.Vendor, sessionId string, metadata *RequestMetadata) {
-	timeout := leaveLoopTimeout(vendor)
-	metadata.journey.Step("info", "leave_loop_wait", map[string]any{"timeoutSec": timeout.Seconds()})
-	time.Sleep(timeout)
+// SweepLeaveLoops cancels, every second, the entries whose leave loop
+// deadline passed. The deadline is in the DB, so waits survive a restart.
+func SweepLeaveLoops() {
+	for range time.Tick(time.Second) {
+		due, err := database.New(database.D()).ClaimDueLeaveLoops(context.Background())
+		if err != nil {
+			logger.LogData("error", fmt.Sprintf("leave loop sweep: %v", err), nil)
+			continue
+		}
+		for _, t := range due {
+			go cancelIfNoLeaveLoop(t)
+		}
+	}
+}
 
+// cancelIfNoLeaveLoop cancels the vendor session of entry row t if the visit
+// is still at identification_entry_done: the vehicle never drove in.
+// ponytail: the deadline is cleared before the cancel, so a crash in between drops that one cancel.
+func cancelIfNoLeaveLoop(t database.OaTransaction) {
+	btid := t.Businesstransactionid
+	metadata := &RequestMetadata{
+		device:   t.Device.String,
+		facility: t.Facility.String,
+		jobId:    t.Jobid.String,
+		journey:  logger.Journey{BTID: btid, LPN: t.Lpn.String},
+	}
 	oaTxn, err := database.New(database.D()).GetLatestOATransaction(context.Background(), btid)
 	if err != nil {
-		logger.LogData("error", fmt.Sprintf("leave loop watch: get btid=%s: %v", btid, err), nil)
+		logger.LogData("error", fmt.Sprintf("leave loop sweep: get btid=%s: %v", btid, err), nil)
 		return
 	}
 	if steps(oaTxn) != "identification_entry_done" {
+		return
+	}
+	vendor, err := vendorFor(oaTxn, metadata)
+	if err != nil {
+		// Still mark it, so later jobs for this visit get an empty final message.
+		_ = recordStep(oaTxn, metadata, map[string]any{"steps": stepEntryCancelled})
 		return
 	}
 
 	// Invalidate the transaction first, for every vendor, so a job arriving
 	// during the vendor call already sees it cancelled. Vendors without a
 	// cancel endpoint (TNG) only get this mark.
+	timeout := leaveLoopTimeout(vendor)
 	metadata.party(vendor.IntegratorConfig.Name.String).Step("warn", stepEntryCancelled, map[string]any{"timeoutSec": timeout.Seconds()})
 	_ = recordStep(oaTxn, metadata, map[string]any{"steps": stepEntryCancelled})
-	integrator.CancelEntry(vendor, metadata.journey, sessionId, fmt.Sprintf("no entry leave loop within %v", timeout))
+	integrator.CancelEntry(vendor, metadata.journey, t.VendorReferenceID.String, fmt.Sprintf("no entry leave loop within %v", timeout))
 }
 
 // leaveLoopTimeout is the site's override when set, else the config's.

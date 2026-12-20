@@ -65,6 +65,7 @@ create table oa_transactions
     entry_lane            varchar,
     exit_lane             varchar,
     vendor_reference_id   varchar,
+    leave_loop_deadline   timestamptz,
     created_at            timestamp not null default NOW(),
     updated_at            timestamp not null default NOW()
 );

@@ -132,6 +132,7 @@ type OaTransaction struct {
 	EntryLane             sql.NullString
 	ExitLane              sql.NullString
 	VendorReferenceID     sql.NullString
+	LeaveLoopDeadline     sql.NullTime
 	CreatedAt             time.Time
 	UpdatedAt             time.Time
 }

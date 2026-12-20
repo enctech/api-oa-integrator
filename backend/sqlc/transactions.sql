@@ -90,8 +90,19 @@ set lpn           = coalesce($2, lpn),
     extra         = coalesce($7, extra),
     exit_lane     = coalesce($8, exit_lane),
     integrator_id = coalesce($9, integrator_id),
-    vendor_reference_id = coalesce($10, vendor_reference_id)
+    vendor_reference_id = coalesce($10, vendor_reference_id),
+    leave_loop_deadline = coalesce(now() + sqlc.narg(leave_loop_timeout_sec)::int * interval '1 second',
+                                   leave_loop_deadline)
 where businesstransactionid = $1
+returning *;
+
+-- name: ClaimDueLeaveLoops :many
+-- Clears every passed deadline and returns those rows, so each is handled
+-- once even with several backends. The caller checks the visit is still at
+-- identification_entry_done.
+update oa_transactions
+set leave_loop_deadline = null
+where leave_loop_deadline <= now()
 returning *;
 
 -- name: CreateIntegratorTransaction :one
