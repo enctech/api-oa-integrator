@@ -12,8 +12,6 @@ services:
           - type=registry,ref=ghcr.io/enctech/backend-dwservice:buildcache,mode=max
     image: ghcr.io/enctech/backend-dwservice:0.53-internal
     container_name: backend
-    ports:
-      - "1323:1323"
     environment:
       - TZ=Asia/Singapore
       - DATABASE_URL=postgres://postgres:a8mJ!4ug2dvj@db:5432/postgres?sslmode=disable
@@ -36,8 +34,6 @@ services:
           - type=registry,ref=ghcr.io/enctech/web-dwservice:buildcache,mode=max
     image: ghcr.io/enctech/web-dwservice:0.20-internal
     container_name: web
-    ports:
-      - "127.0.0.1:3000:3000"
     depends_on:
       - backend
   db:
@@ -47,8 +43,9 @@ services:
     environment:
       - POSTGRES_USER=postgres
       - POSTGRES_PASSWORD=a8mJ!4ug2dvj
+    # Loopback only: reach it over an SSH tunnel or `docker exec db psql`.
     ports:
-      - '5432:5432'
+      - '127.0.0.1:5432:5432'
     volumes:
       - /var/lib/postgresql/data:/var/lib/postgresql/data
   nginx:
