@@ -6,3 +6,8 @@ npm-debug.log
 .coverage.*
 .env
 .aws
+cert
+build
+Dockerfile
+.dockerignore
+**/.DS_Store
