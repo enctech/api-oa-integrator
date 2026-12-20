@@ -105,7 +105,9 @@ cancel, that one cancel is lost.
 A site's optional `lanes` (S&B entry device numbers, set on the integrator
 config page) limits it to those entry lanes at its facilities. When a site
 lists the entry lane, only sites listing it verify the entry; the facility's
-other sites (e.g. live TNG/Setel) do not see it. Empty serves every lane.
+other sites (e.g. live TNG/Setel) do not see it. Empty serves every lane no
+site lists. `*` serves every lane, even one another site lists, and `!5`
+never serves lane 5; a site with only `!` entries otherwise acts as empty.
 Exits follow the entry's config, so they need no lane setting. Used to give a
 production test config one dedicated lane; clear the lanes or delete the
 config to hand the lane back.

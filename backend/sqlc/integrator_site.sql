@@ -30,26 +30,31 @@ where integrator_config_id = $1;
 -- name: GetVendorsByFacility :many
 -- Every live config with a site owning the facility, joined to that site.
 -- Facilities are unique per config, so each config appears at most once.
--- If any site there lists the entry lane, only sites listing it are returned;
--- otherwise only sites without lanes, so a lane-limited site never serves
--- other lanes and takes its lanes away from the facility-wide sites.
+-- A site's lanes decide whether it serves the entry lane:
+--   '!5'  never serves lane 5;
+--   '*'   serves every lane, even one another site lists;
+--   '5'   serves lane 5 and takes it from the facility's other sites;
+--   none  (empty, or only '!' entries) serves every lane no site lists.
 select sqlc.embed(c), sqlc.embed(s)
 from integrator_site_facility f
          join integrator_site s on s.id = f.site_id
          join integrator_config c on c.id = s.integrator_config_id
 where f.facility = sqlc.arg(facility)
   and c.deleted_at is null
-  and case
-          when exists (select 1
-                       from integrator_site_facility f2
-                                join integrator_site s2 on s2.id = f2.site_id
-                                join integrator_config c2 on c2.id = s2.integrator_config_id
-                       where f2.facility = sqlc.arg(facility)
-                         and c2.deleted_at is null
-                         and sqlc.arg(lane)::text = any (s2.lanes))
-              then sqlc.arg(lane)::text = any (s.lanes)
-          else cardinality(s.lanes) = 0
-    end;
+  and not ('!' || sqlc.arg(lane)::text) = any (s.lanes)
+  and ('*' = any (s.lanes)
+    or sqlc.arg(lane)::text = any (s.lanes)
+    or (not exists (select 1
+                    from integrator_site_facility f2
+                             join integrator_site s2 on s2.id = f2.site_id
+                             join integrator_config c2 on c2.id = s2.integrator_config_id
+                    where f2.facility = sqlc.arg(facility)
+                      and c2.deleted_at is null
+                      and sqlc.arg(lane)::text = any (s2.lanes))
+        and not exists (select 1
+                        from unnest(s.lanes) l
+                        where l <> '*'
+                          and l not like '!%')));
 
 -- name: GetVendorByConfigAndFacility :one
 select sqlc.embed(c), sqlc.embed(s)

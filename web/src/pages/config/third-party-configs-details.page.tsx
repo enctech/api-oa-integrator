@@ -60,7 +60,8 @@ interface FormData {
     apiSecret: string;
     // Empty uses the config's timeout.
     leaveLoopTimeoutSec: string;
-    // Comma-separated entry lanes; empty serves every lane.
+    // Comma-separated entry lanes; empty serves every lane no site lists,
+    // '*' every lane, '!5' never lane 5.
     lanes: string;
     // Objects rather than plain strings: useFieldArray cannot manage an array
     // of primitives. Flattened back to string[] on submit.
@@ -822,7 +823,7 @@ const ThirdPartyConfigsDetailsPage = () => {
                     <div>Only these entry lanes (comma-separated)</div>
                     <TextField
                       placeholder="All lanes"
-                      helperText="Listed lanes are served by this site only, not by other configs at the facility."
+                      helperText="Listed lanes are served by this site only, not by other configs at the facility. * serves every lane, !5 never serves lane 5."
                       disabled={!isEditing}
                       sx={{
                         "& .MuiInputBase-input.Mui-disabled": {

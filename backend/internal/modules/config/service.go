@@ -403,14 +403,17 @@ func derefInt32(p *int32) int32 {
 	return *p
 }
 
-// cleanLanes trims the submitted lanes and drops blanks and repeats. Never
-// nil: the column is not null.
+// cleanLanes trims the submitted lanes, so "! 5" becomes "!5", and drops
+// blanks, a bare "!" and repeats. Never nil: the column is not null.
 func cleanLanes(lanes []string) []string {
 	out := []string{}
 	seen := map[string]bool{}
 	for _, l := range lanes {
 		l = strings.TrimSpace(l)
-		if l == "" || seen[l] {
+		if rest, ok := strings.CutPrefix(l, "!"); ok {
+			l = "!" + strings.TrimSpace(rest)
+		}
+		if l == "" || l == "!" || seen[l] {
 			continue
 		}
 		seen[l] = true
